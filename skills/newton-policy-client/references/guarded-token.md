@@ -16,7 +16,8 @@ If the token already exists and cannot be changed, use the wrapper pattern in
    `transfer(bob, 100)`: `to` is the token, `value` is 0, `data` is the
    standard ABI encoding, and `functionSignature` is the template's signature
    string for that method. Submit it to the gateway as usual
-   ([evaluate-intent-direct.md](evaluate-intent-direct.md)).
+   ([evaluate-intent-direct.md](evaluate-intent-direct.md)). `wasm_args`
+  needs one entry per policy in the set, `""` for a pure-Rego policy.
 2. The caller sends `registerAttestation(task, taskResponse, signatureData)`.
    The token checks target, value, selector and function signature, then calls
    `_validateAttestationDirect`. The TaskManager verifies the BLS signature
@@ -29,6 +30,29 @@ If the token already exists and cannot be changed, use the wrapper pattern in
 
 A delegator can send step 2 for the user with the user's signed intent; the
 approval is still stored for `intent.from`, and the user makes the call.
+
+`registerAttestation` takes the same three arguments as the TaskManager's
+`validateAttestationDirect`. Send `include_validate_calldata: true` with
+`newt_createTask` and the response's `validate_calldata` already holds them
+ABI-encoded: decode it with the `registerAttestation` input types, or swap its
+4-byte selector for `registerAttestation`'s.
+
+## Verified live (Ethereum Sepolia, 2026-12-10)
+
+Token `0x453ab6F85156cc0a58Cdf069735BA28c493f3455`, prod TaskManager, one
+pure-Rego Policy (`0xdd247f28720Df163e7Ca595be18ff1F97979416a`) capping each
+call's amount at 500:
+
+| Call | Gateway | On chain |
+|---|---|---|
+| `mint(deployer, 400)` | allowed | register 1.46M gas, `mint` 307k, balance 400 |
+| `transfer(0x…cafe, 100)` | allowed | register 1.46M gas, `transfer` 207k, recipient 100 |
+| `transfer(0x…cafe, 600)` | denied | register reverts `PolicyDenied()` |
+| `transfer` with no or a spent approval | — | reverts `NoAttestation` |
+
+Gas is Sepolia's: it currently charges about 1,550 gas per byte of deployed
+code (mainnet about 210), so the token's creation used 22.9M gas there. Set
+`--gas-limit` from `cast estimate --create`, not from mainnet habits.
 
 ## Rules
 
