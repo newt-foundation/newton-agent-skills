@@ -1,7 +1,7 @@
 # Setup and authentication reference
 
 Read this when installing `newton-cli`, checking its policy toolchain, or when
-an operation requires dashboard/gateway authentication.
+an operation signs gateway requests or needs a dashboard login.
 
 ## Install
 
@@ -48,6 +48,11 @@ Policy deploys need CLI 0.7 or newer. A 0.5.x CLI deploys a pre-0.7 Policy
 (plus a PolicyData contract) that the TaskManager rejects:
 `version()` is below `minCompatiblePolicyVersion()`.
 
+Gateway work needs CLI **0.7.7 or newer**. Since 0.7.7 every gateway call is
+signed by a wallet (an `X-Newton-Auth` header). The gateway no longer reads API
+keys, so an older CLI gets `401 missing X-Newton-Auth header` on CID uploads,
+`secrets upload`, and `task` calls. Upgrade with `newtup` first.
+
 macOS/Linux have prebuilt binaries. Use WSL on Windows. Prefer `newtup`
 over a source build unless the user already has CLI source and asks for it.
 
@@ -90,27 +95,62 @@ loads that file itself). Args declared with `env = ...` show their current
 value in help output, so the key and any credential-bearing RPC URL land in
 the terminal and the transcript. Read flags from this skill or the CLI README
 instead, or run help in a shell where those variables are unset and
-`~/.newton/.env` is absent.
-
-## Decide whether login is needed
-
-Login is **not required** for scaffold, author, build, local policy logic,
-or `newton-cli policy packs list` / `show` (catalog lookup is config-free).
-Only enter this section for an authenticated dashboard/gateway operation.
-
-For gateway-key setup, check without exposing credentials:
+`~/.newton/.env` is absent. If you must run help with them set, redact it:
 
 ```bash
-newton-cli keys list
+newton-cli <command> --help | sed -E 's/\[env: ([A-Z_]+)=[^]]*\]/[env: \1=<redacted>]/g'
 ```
 
-- Success + active `rpc`/`rpc_write` key: reuse it.
-- `Not logged in`: start browser login.
-- Logged in but no usable key: create one; do not relogin unnecessarily.
+Tracked as NEWT-3419.
+
+## Decide what auth is needed
+
+Nothing is needed for scaffold, author, build, local policy logic, or
+`newton-cli policy packs list` / `show` (catalog lookup is config-free).
+
+Two separate things exist:
+
+- **Gateway signing.** Every gateway call (CID upload in `policy deploy`,
+  `policy-files upload-cids`, `secrets upload`, `task …`) is signed by
+  `--private-key` / `PRIVATE_KEY`, or by a session key with `--session <file>` /
+  `NEWTON_SESSION`. There are no gateway API keys and no `newton-cli keys`
+  command. See [Gateway signing](#gateway-signing).
+- **Dashboard login.** Only `policy-client register` needs it: it opens the
+  dashboard so the logged-in wallet signs `registerClient`. Gateway calls do
+  not use the login.
 
 Do not use `newton-cli auth token` as a status check because it prints the JWT.
 
+## Gateway signing
+
+The gateway authenticates each request by the wallet that signed it. Most
+methods also check that signer against the policy client: `secrets upload` and
+`newt_createTask` are admitted only when the signer is the client's on-chain
+`getOwner()` or an approved delegator of that client. Sign with that key, not
+with whatever key deployed the Policy.
+
+Uploading content-addressed policy files during `policy deploy` needs a
+signature too. `PRIVATE_KEY` (the deployer) covers it.
+
+`PRIVATE_KEY` comes from the process environment or `~/.newton/.env`, as for
+deploys. Never ask the user to paste it.
+
+To keep the owner key offline, mint a session once and sign with that:
+
+```bash
+newton-cli session create --private-key "$PRIVATE_KEY" --hours 24 --out session.json
+newton-cli secrets upload --session session.json ...
+```
+
+- `--hours` is 1 to 168 (one week, the gateway's limit). Default 24.
+- `NEWTON_SESSION=<file>` works in place of `--session`.
+- The session file holds a private key that can act as the owner until it
+  expires. Keep it outside the repo (for example under `~/.newton/`), never
+  commit it, and never print it.
+
 ## Browser login (human checkpoint)
+
+Only for `policy-client register`:
 
 ```bash
 newton-cli login
@@ -125,7 +165,7 @@ Agent procedure:
 2. Pause while the user signs up/signs in and completes wallet actions.
 3. Do not operate the browser, link a wallet, or sign for the user.
 4. Resume only after `Login successful.` and a wallet address are printed.
-5. Verify by retrying the intended non-secret operation (`keys list`, etc.).
+5. Retry the operation that needed login.
 
 If no wallet is linked, ask the user to link it in the dashboard and rerun
 login. If the session expires/times out, rerun login and present the new URL.
@@ -157,50 +197,11 @@ Do not ask the user to paste the token into chat and do not pass
 `--access-token "…"` because it can leak through command history/process
 inspection.
 
-## Gateway API key
-
-Requires successful dashboard login:
-
-```bash
-newton-cli keys list
-newton-cli keys create --name <name>
-```
-
-Optional creation flags:
-
-- `--description <text>`
-- `--rate-limit <number>`
-- `--expires-at <ISO-8601>`
-
-Created keys receive `rpc` permission. The secret is shown when minted and the
-CLI best-effort caches it locally. Treat it as sensitive; never commit or echo
-it back to the user.
-
-Verify metadata without printing the secret:
-
-```bash
-newton-cli keys list
-```
-
-If an active key exists but its local secret cache is missing, ask before
-rotating; regeneration invalidates the current secret:
-
-```bash
-newton-cli keys regenerate <key-id>
-```
-
-Gateway auth resolution generally prefers:
-
-1. Explicit `--api-key` / `API_KEY`
-2. Logged-in user → active RpcWrite key → locally cached secret
-
-Prefer option 2 for an interactive developer machine.
-
 ## Setup completion
 
-- `newton-cli --version` works.
+- `newton-cli --version` works and is 0.7.7 or newer.
 - npm-global `bin` is on `PATH` and `command -v jco` succeeds in this shell.
 - `newton-cli doctor` is clean for policy build.
-- For local-only work: stop; no login/key required.
-- For gateway work: non-secret authenticated check succeeds and an active
-  RpcWrite key is available.
+- For local-only work: stop; no key or login required.
+- For gateway work: `PRIVATE_KEY` (the client owner's or an approved
+  delegator's key) or a session file is available, checked by presence only.

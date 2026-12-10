@@ -32,7 +32,7 @@ App
 Attach a VaultKit Shield (createShield) bound to the composite Policy, setParams / uploadSecrets for both vaultsfyi and chainalysis, and grant the Shield clone the Morpho allocator role (setIsAllocator). Typed overlay: shield.morpho.reallocate. Prove one mined allow (clean allocator) and one deny via assertIntentBlocked (sanctioned allocator). Shareholder deposits call the vault directly.
 
 Frontend
-A local Next.js app is enough: shareholder screen (connect, approve USDC, deposit, show shares) and curator screen with two allocator actions (Clean allocator / Sanctioned allocator). Keep the Newton API key off the browser. Do not deploy to Vercel. Dogfood may use one wallet for both views if that key is already owner / curator / allocator and a depositor.
+A local Next.js app is enough: shareholder screen (connect, approve USDC, deposit, show shares) and curator screen with two allocator actions (Clean allocator / Sanctioned allocator). Keep the curator key off the browser. Do not deploy to Vercel. Dogfood may use one wallet for both views if that key is already owner / curator / allocator and a depositor.
 
 Scope
 Author and locally simulate allow (clean / not sanctioned) and deny (sanctioned) against a stub vaultsfyi + chainalysis WASM.

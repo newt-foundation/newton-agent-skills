@@ -6,9 +6,9 @@ page. Fill `demo-config.json` from the handoffs.
 
 ## Why App Router
 
-Wallet connect and the attested write run in the browser. The gateway API
-key must not. A Next.js Route Handler is the smallest Vercel-native way to
-keep `NEWTON_API_KEY` on the server. Do not put evaluate in a client
+Wallet connect and the attested write run in the browser. The gateway
+signer key must not. A Next.js Route Handler is the smallest Vercel-native way
+to keep `NEWTON_SIGNER_KEY` on the server. Do not put evaluate in a client
 component.
 
 Vite is not the primary template: you would still need a serverless proxy
@@ -39,7 +39,7 @@ the mapping in the handoff and wire the page explicitly.
 
 ```bash
 cd demos/<slug>
-cp .env.example .env.local   # copy gateway key from newton-cli keys; never paste in chat
+cp .env.example .env.local   # user fills NEWTON_SIGNER_KEY; never paste in chat
 npm install
 npm run dev
 ```
@@ -53,10 +53,17 @@ field milliseconds; the gateway struct and
 [evaluate-intent-direct.md](../../newton-policy-client/references/evaluate-intent-direct.md)
 are seconds.
 
-If the SDK client is awkward on the server (it wants a `WalletClient`), the
-template builds a throwaway account that never signs. Prefer that over a
-real `SIGNER_PRIVATE_KEY`. HTTP `newt_createTask` in
-`evaluate-intent-direct.md` is an allowed fallback.
+The Route Handler builds a viem `WalletClient` from `NEWTON_SIGNER_KEY` and
+extends it with `newtonWalletClientActions()` (`@newton-xyz/sdk` 1.5 or
+newer). The SDK signs each gateway call with that account. The key must be
+the PolicyClient's `getOwner()` or an approved delegator
+([credentials.md](credentials.md)). HTTP `newt_createTask` with a hand-built
+`X-Newton-Auth` header, in `evaluate-intent-direct.md`, is an allowed
+fallback.
+
+The SDK takes `wasmArgs` as an array, one hex entry per policy in set order.
+The template sends one entry (`"0x"` when `wasmArgs` is `null`). For a set of
+more than one policy, send one entry per policy.
 
 ## Signing and evaluate
 
@@ -68,7 +75,7 @@ real `SIGNER_PRIVATE_KEY`. HTTP `newt_createTask` in
 2. Sign typed data `Intent` in the browser (`value` and `chainId` are
    `BigInt`; `functionSignature` is hex UTF-8 of the **named** ABI string).
 3. POST `{ policyClient, intent, intentSignature, wasmArgs? }` to
-   `/api/evaluate`. Do not send the API key.
+   `/api/evaluate`. Do not send any server key.
 4. Allow is `taskResponse.allowed === true` (every policy in the set
    allowed). A gateway JSON field named `evaluation_result` is the same
    verdict when it is still present: non-zero means allow. Deny is a
@@ -91,17 +98,17 @@ against `target` before the attested write. Do not hard-code a token symbol.
 
 | Name | Where | Notes |
 |---|---|---|
-| `NEWTON_API_KEY` | Server env | Required. Never `NEXT_PUBLIC_` |
+| `NEWTON_SIGNER_KEY` | Server env | Required. Owner or approved delegator key. Never `NEXT_PUBLIC_` |
 | `NEXT_PUBLIC_RPC_URL` | Build / client | Optional public RPC. Ethereum Sepolia default: `https://ethereum-sepolia-rpc.publicnode.com` |
 | `RPC_URL` | Server env | Optional; Route Handler falls back to `NEXT_PUBLIC_RPC_URL`, then the Sepolia public URL above, then the chain default |
 
-Do not add `NEXT_PUBLIC_NEWTON_API_KEY`. Production deploy, preview URLs,
+Do not add `NEXT_PUBLIC_NEWTON_SIGNER_KEY`. Production deploy, preview URLs,
 and custom domains are out of scope until the user asks.
 
 ## Do not
 
-- Import `@newton-xyz/sdk` with an apiKey in a Client Component (scraped
-  keys can `newt_createTask` and `secrets upload` as `getOwner()`)
+- Use `NEWTON_SIGNER_KEY` in a Client Component (a scraped owner key can
+  `newt_createTask`, `secrets upload`, and `setPolicies` as `getOwner()`)
 - Import `injected` from `wagmi/connectors` (that barrel pulls Coinbase
   `baseAccount` / optional `@x402/*`). Use `@wagmi/core` instead.
 - Use `newton-cli task` or `newton-cli policy-client` from the app

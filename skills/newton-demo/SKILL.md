@@ -43,13 +43,16 @@ On the first turn, tell the user they will eventually need (names only, no
 values yet):
 
 - A funded local `PRIVATE_KEY` for Foundry deploy (`newton-policy-client`)
-- A Newton gateway API key from `newton-cli keys` (as `NEWTON_API_KEY` on the
-  **server** Route Handler; not `~/.newton/.env`)
+- A server-side gateway signer key, `NEWTON_SIGNER_KEY`, on the **server**
+  Route Handler (`.env.local`; not `~/.newton/.env`). The gateway takes no
+  API keys: this key signs each call and must be the PolicyClient's
+  `getOwner()` or an approved delegator
 - Target chain / environment
 - RPC endpoint. On Ethereum Sepolia (`11155111`), this skill uses
   `https://ethereum-sepolia-rpc.publicnode.com` unless `RPC_URL` /
   `NEXT_PUBLIC_RPC_URL` is already set. Do not ask the user for a Sepolia URL.
-- Dashboard login wallet (PolicyClient owner after transfer)
+- Who owns the PolicyClient (the local key by default; the user's wallet
+  only if they want it transferred)
 - Whether Policy / PolicyClient are already deployed
 
 Local scaffold can proceed before those exist. Do not ask for secret values
@@ -61,15 +64,14 @@ private keys.
 Read [references/credentials.md](references/credentials.md). Short form:
 
 - Never ask the user to paste keys, JWTs, or RPC credentials into chat.
-- Never put `NEWTON_API_KEY` in client JS or `NEXT_PUBLIC_*`. The same
-  gateway key can evaluate tasks and upload dashboard secrets; a scraped
-  key is a secrets-manager credential, not just an evaluate token.
+- Never put `NEWTON_SIGNER_KEY` in client JS or `NEXT_PUBLIC_*`. It can
+  create tasks for the PolicyClient, and if it is the owner's key it can also
+  replace secrets and the policy set.
 - Never commit `.env`, `.env.local`, or secrets JSON.
 - Prefer process environment and `~/.newton/.env` for `PRIVATE_KEY` and
-  `RPC_URL`. Resolve the gateway key from `newton-cli keys` and copy it into
-  `demos/<name>/.env.local` (gitignored) for Next.js only.
-- Official Newton frontend docs put the API key (and sometimes a signer key)
-  in the browser. Do **not** copy that.
+  `RPC_URL`. `NEWTON_SIGNER_KEY` goes in `demos/<name>/.env.local`
+  (gitignored) for Next.js only. The user injects it; never paste it in chat.
+- Never sign gateway calls in the browser with a server key.
 
 ## Core sequence
 
@@ -135,7 +137,8 @@ The app:
 2. Renders form fields from `protectedFunction.userArgs`.
 3. Signs EIP-712 `Intent` in the browser.
 4. POSTs to `/api/evaluate`, which calls `@newton-xyz/sdk`
-   `evaluateIntentDirect` with `NEWTON_API_KEY` on the server.
+   `evaluateIntentDirect` on the server, signed by `NEWTON_SIGNER_KEY`
+   (`@newton-xyz/sdk` 1.5 `newtonWalletClientActions`).
 5. On allow, sends the guarded write:
    `userArgs…, Task, TaskResponse, signatureData`.
 6. On deny, shows the result and does **not** send a tx.
@@ -153,7 +156,7 @@ Tell the user:
 - Policy / PolicyClient / TaskManager addresses when live work ran, without
   exposing secrets
 - How to run the demo (`cd demos/<slug> && npm install && npm run dev`)
-- Env var **names** required (`NEWTON_API_KEY`, `PRIVATE_KEY` for live
+- Env var **names** required (`NEWTON_SIGNER_KEY`, `PRIVATE_KEY` for live
   deploy). RPC: `RPC_URL` / `NEXT_PUBLIC_RPC_URL`, with Sepolia default
   `https://ethereum-sepolia-rpc.publicnode.com`
 - What was not done (Vercel, other verticals, live txs if not confirmed)
@@ -166,7 +169,7 @@ Tell the user:
   `newton-vault-shield`; do not inherit `NewtonPolicyClient` on those vaults)
 - Operator / observability work
 - Relayed / meta-transaction designs that break `intent.from == msg.sender`
-- Putting the gateway API key in the browser
+- Putting a gateway signer key in the browser
 - Vercel/production deploy unless the user asked
 - Dashboard/explorer UI
 - MCP / plugin packaging
@@ -177,7 +180,8 @@ Tell the user:
 |---|---|
 | Local `policy simulate` deny | `newton-policy` (Rego / `data.wasm.*` / intent fixture) |
 | `forge test` fail | `newton-policy-client` (binding or attestation checks) |
-| Gateway JSON-RPC / 401 | API key, owner ≠ login wallet, or wrong chain gateway |
+| Gateway 401 `AuthenticationFailed` | Missing `NEWTON_SIGNER_KEY`, SDK before 1.5, or server clock off |
+| Gateway 403 `AuthorizationFailed` | `NEWTON_SIGNER_KEY` is neither `getOwner()` nor an approved delegator, or wrong chain gateway |
 | `allowed` false | A policy in the set denied this intent; do not retry as a transport error |
 | Attested tx revert | Client checks (`intent.to`, signature, args) or missing token approval |
-| Browser cannot evaluate | API key leaked to `NEXT_PUBLIC_*`, or Route Handler missing |
+| Browser cannot evaluate | Signer key moved to `NEXT_PUBLIC_*`, or Route Handler missing |

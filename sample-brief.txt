@@ -11,7 +11,7 @@ No external HTTP oracle and no secrets for this version. WASM can be a stub.
 Chain: Ethereum Sepolia (11155111). Intent value is 0. The intent target is the USDC token, not the wrapper.
 App contract Wrap the transfer in a Newton PolicyClient. After a successful attestation, pull USDC from the connected wallet (transferFrom) and send it to the recipient. I will approve the wrapper in the UI before the first send.
 
-Frontend A local Next.js page is enough: connect wallet, recipient, amount, optional approve, then evaluate and submit. Keep the Newton API key off the browser. Do not deploy to Vercel.
+Frontend A local Next.js page is enough: connect wallet, recipient, amount, optional approve, then evaluate and submit. Keep the Newton gateway signer key off the browser. Do not deploy to Vercel.
 
 Scope
 

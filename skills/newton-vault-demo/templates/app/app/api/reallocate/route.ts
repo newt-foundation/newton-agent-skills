@@ -28,11 +28,11 @@ function market(raw: MarketParamsConfig) {
 }
 
 export async function POST(request: Request) {
-  const apiKey = process.env.NEWTON_API_KEY?.trim();
+  // Curator key. VaultKit signs every gateway call with this walletClient.
   const privateKey = process.env.PRIVATE_KEY?.trim() as Hex | undefined;
-  if (!apiKey || !privateKey) {
+  if (!privateKey) {
     return NextResponse.json(
-      { error: "NEWTON_API_KEY and PRIVATE_KEY must be set on the server" },
+      { error: "PRIVATE_KEY must be set on the server" },
       { status: 500 },
     );
   }
@@ -138,9 +138,12 @@ export async function POST(request: Request) {
       ? definePolicy(policyConfig).with(vaultsfyi).with(chainalysis)
       : definePolicy(policyConfig).with(vaultsfyi);
 
+    // TODO(human): VaultKit 3.1 signs gateway calls with walletClient and
+    // takes no apiKey. npm has only 3.0.1 as of 2026-12-10, and this call
+    // still uses the 2.x shape (policyAddress, allowNewVersion). Port it to
+    // the 3.x shape (policies: { <packId>: address }).
     const shield = (
       await createShield({
-        apiKey,
         walletClient,
         rpc,
         vault,

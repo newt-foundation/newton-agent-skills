@@ -76,26 +76,43 @@ forge-std/=lib/forge-std/src/
 If `newton-contracts/foundry.toml` lists further remappings the mixin needs,
 copy those the same way. Do not vendor-edit mixin source.
 
-## Two signers (do not conflate them)
+## Who signs what
 
-Live wiring uses two identities:
+The gateway takes no API keys. Every gateway call carries an `X-Newton-Auth`
+header: a wallet signature over that request
+([evaluate-intent-direct.md](evaluate-intent-direct.md#auth-x-newton-auth)).
+The gateway then checks that signer against the PolicyClient:
 
-| Role | Who | What it can sign |
+| Gateway call | Admitted signer |
+|---|---|
+| Secrets upload (`newt_storeEncryptedSecrets`) | `getOwner()` only, read from chain |
+| Live evaluate (`newt_createTask`) | `getOwner()`, or an approved delegator (`isDelegator`) when the request carries the user's intent signature |
+
+A session key counts as the wallet that granted it
+(`newton-cli session create`, or `createNewtonSession` in `@newton-xyz/sdk`).
+
+| Role | Who | What it signs |
 |---|---|---|
-| Local deploy key | `PRIVATE_KEY` (Foundry / `cast`) | Deploy, `setPolicies`, register, `setPolicyClientOwner` |
-| Login wallet | Address printed by `newton-cli login` (dashboard Turnkey / MetaMask) | Gateway secrets / `newt_createTask`. This skill **cannot** sign as this wallet |
+| Local deploy key | `PRIVATE_KEY` (Foundry / `cast` / `newton-cli`) | Deploy, `setPolicies`, `approveDelegator`, `setPolicyClientOwner`, and gateway calls while it is `getOwner()` |
+| Final owner (optional) | A wallet the user controls, such as the `newton-cli login` wallet | After a transfer: `setPolicies`, secrets uploads, and its own gateway calls (its key, or a session it grants) |
+| Approved delegator (optional) | A server key the owner approved | `newt_createTask` only. Not secrets upload or `setPolicies` |
 
-Gateway secrets upload checks `getOwner()` on the PolicyClient against the
-dashboard identity behind the API key. For secrets to resolve, the login
-wallet must end up as `getOwner()`.
+The simplest path keeps the local key as owner. It then signs `setPolicies`,
+secrets upload, and live evaluate with no transfer.
 
-Do **not** pass the login wallet as constructor `owner`. Then `setPolicies`
-would need a dashboard signature this skill cannot produce, and must not
-attempt in the browser.
+Transfer only when the user wants their own wallet to own the client. Do
+every gateway call the local key must make (secrets upload, first evaluate)
+and approve any server key that must keep evaluating **before** the transfer.
+After it, the new owner must sign. This skill cannot sign as a dashboard
+Turnkey or browser wallet.
 
-Record the login wallet from a prior `newton-cli login` printout, or ask the
-user for that **address** only. Never invent it. Never ask for the dashboard
-wallet's private key (Turnkey / MetaMask will not give one to the CLI).
+Do **not** pass the user's wallet as constructor `owner`. Then `setPolicies`
+would need a signature this skill cannot produce, and must not attempt in the
+browser.
+
+Record the user's wallet from a prior `newton-cli login` printout, or ask the
+user for that **address** only. Never invent it. Never ask for that wallet's
+private key.
 
 ## Deploy the client
 
@@ -227,13 +244,13 @@ transaction. A second call replaces the set again and bumps
 `policyRevision` even when the specs are unchanged. Old attestations stop
 matching `getPolicyId()`.
 
-Finish **all** owner-only client writes (`setPolicies`) before
-transferring ownership. After transfer, the local
-key can no longer call them. The new owner can.
+Finish **all** owner-only work before transferring ownership:
+`setPolicies`, secrets uploads, and any `approveDelegator`. After transfer, the
+local key can no longer do them. The new owner can.
 
 Before you transfer, run every allow and deny case through `newton-cli policy
-simulate` against the policy you just bound. After the transfer, only the login
-wallet can rebind. A Rego fix found later needs either a signature from that
+simulate` against the policy you just bound. After the transfer, only the new
+owner can rebind. A Rego fix found later needs either a signature from that
 wallet (often a browser wallet the agent can't use) or a new client. If other
 contracts hold the client's address immutably, they need redeploying too.
 
@@ -243,9 +260,9 @@ contracts hold the client's address immutably, they need redeploying too.
 `INewtonPolicyClient` in PolicyClientRegistry.
 
 Register when identity linking is in scope, or when the user asks for
-registry presence. Preferred: after `setPolicyClientOwner(loginWallet)`,
-let the login wallet register it, so the registry record matches
-`getOwner()` with no second transfer:
+registry presence. If ownership moves to the login wallet: after
+`setPolicyClientOwner(loginWallet)`, let the login wallet register it, so the
+registry record matches `getOwner()` with no second transfer:
 
 ```bash
 newton-cli login
@@ -258,7 +275,8 @@ minutes and prints the link if no browser opens. Never sign for the user.
 The registry defaults to the embedded deployment for `--chain-id`
 (`--registry` overrides).
 
-Alternative, before the ownership transfer, with the local key:
+If the local key stays owner, or before the ownership transfer, register with
+the local key:
 
 ```bash
 cast send 0xREGISTRY "registerClient(address)" 0xCLIENT \
@@ -278,7 +296,7 @@ cast call 0xREGISTRY "getClientRecord(address)" 0xCLIENT --rpc-url "$RPC_URL"
 
 | Call | What it changes | Used by |
 |---|---|---|
-| `cast send … setPolicyClientOwner(loginWallet)` | PolicyClient `getOwner()` | Secrets, `setPolicies`, later `setPolicyClientOwner`, gateway `newt_createTask` |
+| `cast send … setPolicyClientOwner(loginWallet)` | PolicyClient `getOwner()` | Who must sign secrets uploads, `setPolicies`, later `setPolicyClientOwner`, `approveDelegator`, and (with delegators) gateway `newt_createTask` |
 | `cast send … setClientOwner(client, loginWallet)` on the registry | PolicyClientRegistry record owner | Identity linking directory |
 
 Do not use registry `setClientOwner` as a substitute for
@@ -289,16 +307,29 @@ The two owners can diverge if you transfer one and not the other. After
 `setPolicyClientOwner`, `getOwner()` is the login wallet but the registry
 record still names the local key until you also `setClientOwner` on the
 registry. After registry `setClientOwner` alone, the registry names the
-login wallet but secrets, evaluate, and `setPolicies` still require the local
-key because `getOwner()` did not move.
+login wallet but secrets, evaluate, and `setPolicies` still need the local
+key's signature because `getOwner()` did not move.
 
 If the client is registered and you move contract ownership, update both.
 If it was never registered, skip registry `setClientOwner`.
 
-## Transfer PolicyClient owner to the login wallet
+## Approve a delegator (optional)
 
-After bind, transfer contract ownership while the local key can still
-sign:
+A server that must keep calling `newt_createTask` after the transfer (for
+example a demo app's Route Handler) needs its own key approved as a
+delegator. Approval takes both signatures: the delegator key signs
+`DelegatorApproval(nonce, deadline)` under the PolicyClient's EIP-712 domain,
+then the owner submits `approveDelegator(delegator, deadline, signature)`.
+Use `signDelegatorApproval` and `approveDelegator` from `@newton-xyz/sdk`
+(see its Delegated Intents guide). Check with `isDelegator(address)`.
+
+A delegator cannot upload secrets or call `setPolicies`.
+
+## Transfer PolicyClient owner to the user's wallet (optional)
+
+Only when the user wants their own wallet (often the `newton-cli login`
+wallet) to own the client. After bind, secrets upload, and any delegator
+approval, transfer contract ownership while the local key can still sign:
 
 ```bash
 cast send 0xCLIENT "setPolicyClientOwner(address)" 0xLOGIN_WALLET \
@@ -306,15 +337,17 @@ cast send 0xCLIENT "setPolicyClientOwner(address)" 0xLOGIN_WALLET \
   --private-key "$PRIVATE_KEY"
 ```
 
-Then verify `getOwner()` is `0xLOGIN_WALLET`. Only then hand off to
-`newton-policy` for `secrets upload`.
+Then verify `getOwner()` is `0xLOGIN_WALLET`.
 
 Do not confuse this with registry `setClientOwner` (registry record only).
 See [Two owners](#two-owners-do-not-mix-these-up).
 
-This transfer is one-way for the local key. The dashboard wallet is Turnkey /
-MetaMask; this skill cannot sign later `setPolicies` on this client. The
-owner can. Replacing the set on this client is the configuration path.
+This transfer is one-way for the local key. From then on the new owner signs
+`setPolicies`, secrets uploads, and gateway calls: with its key in
+`newton-cli` (`--private-key`, or a `newton-cli session create` file), or with
+`@newton-xyz/sdk` 1.5 from a browser app. This skill cannot sign as a dashboard
+Turnkey / MetaMask wallet. Replacing the set on this client is still the
+configuration path.
 
 ## Replace the set on the same client
 
@@ -327,7 +360,7 @@ attestations no longer validate. Read the new id, revision, and specs back
 with `getPolicySetSnapshot()` in one call. Separate getter calls can straddle
 an update.
 
-After ownership transfer, tell the user the login wallet must sign that
+After ownership transfer, tell the user the new owner must sign that
 transaction. Do not work around it by deploying another client. Secrets for
 a policy that stays in the set do not need a new upload just because the
 revision changed. A newly added policy whose WASM calls `getSecrets()` still
@@ -342,7 +375,7 @@ After wiring, run
 RPC_URL="$RPC_URL" POLICY_CLIENT=0xCLIENT \
   EXPECTED_POLICIES=0xPOLICY_0,0xPOLICY_1 \
   EXPECTED_TASK_MANAGER=0xTASK_MANAGER \
-  EXPECTED_OWNER=0xLOGIN_WALLET \
+  EXPECTED_OWNER=0xOWNER \
   ./script/verify-policy-client.sh
 ```
 
@@ -351,14 +384,16 @@ The client must report:
 - `getNewtonPolicyTaskManager()` = intended TaskManager
 - `getPolicySetSnapshot()` nonzero `policyId`, `policyRevision >= 1`, and
   the ordered specs (1–8)
-- `getOwner()` = the `newton-cli login` wallet (not the local deploy key)
+- `getOwner()` = the intended owner: the local key, or the user's wallet
+  after a transfer
 
 Then write `client-handoff.json` ([handoff.md](handoff.md)).
 
 ## Live evaluate
 
 After wiring, if the user asked for a gateway round-trip, sign the intent
-(EIP-712) and POST `newt_createTask` to the chain's gateway. Procedure:
+(EIP-712) and POST `newt_createTask` to the chain's gateway, signed by the
+owner or an approved delegator. Procedure:
 [evaluate-intent-direct.md](evaluate-intent-direct.md). Do not use
 `newton-cli task` or `newton-cli policy-client` for evaluation.
 
@@ -366,7 +401,8 @@ After wiring, if the user asked for a gateway round-trip, sign the intent
 
 Same rules as `newton-policy`:
 
-- Never ask the user to paste `PRIVATE_KEY`, RPC credentials, or JWTs in chat
+- Never ask the user to paste `PRIVATE_KEY`, a session file, RPC credentials,
+  or JWTs in chat
 - Inject secrets through the process environment or `~/.newton/.env`
 - Never commit a project-local `.env`
 - Summarize chain, addresses, and transactions, then wait for explicit

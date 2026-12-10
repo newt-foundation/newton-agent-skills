@@ -77,6 +77,6 @@ Registry registration checks `INewtonPolicyClient` via ERC-165. Preserve
 does not compare factory semantic versions inside `_setPolicies`.
 
 Those owner calls only work if the current `getOwner()` can sign. After
-`setPolicyClientOwner(loginWallet)`, this skill cannot sign a later
-`setPolicies` (dashboard Turnkey / MetaMask). The owner replaces the set on
+`setPolicyClientOwner(loginWallet)` to a dashboard Turnkey / MetaMask wallet,
+this skill cannot sign a later `setPolicies`. The owner replaces the set on
 the same client. See [deployment-and-wiring.md](deployment-and-wiring.md).

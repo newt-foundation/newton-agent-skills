@@ -27,10 +27,10 @@ clone, not to edit the set.
 `unrecognized subcommand packs`. Require 0.5.4+ (or a local debug build
 that includes packs). `newton-cli --version` alone is not enough.
 
-`policy deploy` CID upload reads **`API_KEY`**, not the keys cache and not
-only `NEWTON_API_KEY`. Inject both names from the same cached secret
-([credentials.md](credentials.md)). VaultKit evaluate / `uploadSecrets`
-read `NEWTON_API_KEY`.
+`policy deploy` CID upload is signed by `PRIVATE_KEY` and needs
+`newton-cli` 0.7.7 or newer; older CLIs get `401` from the gateway. VaultKit
+evaluate / `uploadSecrets` are signed by the curator `walletClient`
+([credentials.md](credentials.md)). There is no gateway API key.
 
 ## Which template to copy
 

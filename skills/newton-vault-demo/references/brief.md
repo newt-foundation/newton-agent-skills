@@ -99,7 +99,7 @@ Two views, one vault, on every branch:
 2. **Curator** — the branch's manager call through the Shield. Morpho
    two-allocator: an allocator dropdown, then destination CTAs (dummy vs
    idle). Other branches: one action labeled from the brief, then allow
-   vs deny (task, blocked reason). API key stays on the server. Do not
+   vs deny (task, blocked reason). The curator key stays on the server. Do not
    copy the Morpho dummy-versus-idle controls onto Euler, Superform, or
    `sendCall`.
 

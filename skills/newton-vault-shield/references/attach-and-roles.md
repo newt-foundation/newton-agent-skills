@@ -66,9 +66,9 @@ import { createShield } from '@newton-xyz/vaultkit'
 import { morphoActions } from '@newton-xyz/vaultkit/vendors/morpho'
 import { getAddress } from 'viem'
 
+// walletClient (the curator) signs every gateway call; there is no apiKey.
 const shield = (
   await createShield({
-    apiKey: process.env.NEWTON_API_KEY!,
     walletClient,
     rpc: process.env.RPC_URL!,
     vault: getAddress(handoffVault),

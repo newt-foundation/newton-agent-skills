@@ -1,42 +1,36 @@
 # Credentials for vault demos
 
-Same never-print rules as `newton-policy`. Plus CLI `API_KEY` vs VaultKit
-`NEWTON_API_KEY`, and Base Sepolia public RPCs.
+Same never-print rules as `newton-policy`. Plus gateway signing and Base
+Sepolia public RPCs.
 
 ## Never
 
-- Ask the user to paste a dashboard JWT, private key, API key, or RPC
+- Ask the user to paste a dashboard JWT, private key, session, or RPC
   credential into chat
-- Print `NEWTON_API_KEY`, `API_KEY`, pack keys, `PRIVATE_KEY`, or
-  credential-bearing RPC URLs
-- Run `newton-cli keys show` (it prints the secret)
-- Put the gateway key in client components, `demo-config.json`, or
+- Print pack keys, `PRIVATE_KEY`, or credential-bearing RPC URLs
+- Put the curator key in client components, `demo-config.json`, or
   `NEXT_PUBLIC_*`
 - Invent private keys, vault addresses, or chain IDs
 - Source a project-local `.env` for `newton-cli` / VaultKit (those stay
   in the process environment or `~/.newton/.env`). The generated Next
   app may use gitignored `demos/<slug>/.env.local` only
 
-## Gateway key: two env names, one secret
+## Gateway signing: no API key
 
-| Consumer | Env name |
+The gateway issues no API keys. Every call carries an `X-Newton-Auth` wallet
+signature.
+
+| Consumer | Signs with |
 |---|---|
-| `newton-cli policy deploy` (CID upload) | `API_KEY` |
-| VaultKit `createShield` / evaluate / `uploadSecrets` | `NEWTON_API_KEY` |
-| Next curator Route Handler | `NEWTON_API_KEY` in `.env.local` |
+| `newton-cli policy deploy` (CID upload) | `PRIVATE_KEY` (CLI 0.7.7+), or `--session` / `NEWTON_SESSION` |
+| VaultKit `createShield` / evaluate / `uploadSecrets` | The curator `walletClient` (VaultKit 3.1), or a `session` |
+| Next curator Route Handler | `PRIVATE_KEY` in `.env.local` (server) |
 
-Resolve the cached key without printing it. Typical cache file (do not
-cat it into chat):
+`uploadSecrets` is admitted only when the signer is Shield `getOwner()`. See
+[secrets-and-owner.md](secrets-and-owner.md).
 
-- macOS: `~/Library/Application Support/newton/api_keys.json`
-
-Write both names into a `0600` session file such as
-`~/.newton/session-api-key.env` and `set -a; source` that file in the
-same shell that runs CLI and VaultKit. Confirm presence only
-(`[[ -n $API_KEY && -n $NEWTON_API_KEY ]]`).
-
-A `401` from the gateway usually means the key was minted for a different
-Newton environment than `prod`.
+A `401` from the gateway means a missing or refused signature: CLI before
+0.7.7, VaultKit before 3.1, or a clock that is off.
 
 ## RPC
 
@@ -69,8 +63,7 @@ is true.
 
 | Secret | Where |
 |---|---|
-| `NEWTON_API_KEY` | `demos/<slug>/.env.local` (server) |
-| `PRIVATE_KEY` | same file, curator Route Handler / typed script only |
+| `PRIVATE_KEY` | `demos/<slug>/.env.local` (server), curator Route Handler / typed script only |
 | `NEXT_PUBLIC_RPC_URL` | optional public RPC; Base Sepolia default if unset |
 
 `.env.local` is gitignored. Do not copy filled values into this skills

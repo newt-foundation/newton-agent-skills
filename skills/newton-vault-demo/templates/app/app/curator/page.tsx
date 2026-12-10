@@ -115,8 +115,8 @@ export default function CuratorPage() {
       <h1>Curator</h1>
       <p className="muted">
         {twoAllocators
-          ? "Pick an allocator, then move funds between the dummy market and idle. The clean allocator is attested. The sanctioned allocator is blocked (no mined deny tx). The Newton API key stays on the server."
-          : "Reallocate through the Newton Shield between the dummy market and idle. The Newton API key stays on the server."}
+          ? "Pick an allocator, then move funds between the dummy market and idle. The clean allocator is attested. The sanctioned allocator is blocked (no mined deny tx). The curator key signs on the server."
+          : "Reallocate through the Newton Shield between the dummy market and idle. The curator key signs on the server."}
       </p>
       <section>
         <p className="muted">

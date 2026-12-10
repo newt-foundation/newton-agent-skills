@@ -1,9 +1,9 @@
 import { newtonWalletClientActions } from "@newton-xyz/sdk";
 import { NextResponse } from "next/server";
 import { createWalletClient, http, type Address, type Hex } from "viem";
-import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { privateKeyToAccount } from "viem/accounts";
 import { chainFromId, rpcUrl } from "@/lib/chains";
-import { isAllow, normalizeGatewayValue } from "@/lib/normalize";
+import { normalizeGatewayValue } from "@/lib/normalize";
 
 export const runtime = "nodejs";
 
@@ -18,14 +18,17 @@ type EvaluateBody = {
     functionSignature: Hex;
   };
   intentSignature?: Hex;
-  wasmArgs?: Hex;
+  // One hex entry per policy, in set order. A single hex is one policy.
+  wasmArgs?: Hex | Hex[];
 };
 
 export async function POST(request: Request) {
-  const apiKey = process.env.NEWTON_API_KEY?.trim();
-  if (!apiKey) {
+  // Signs every gateway call (X-Newton-Auth). Must be the PolicyClient's
+  // getOwner() or an approved delegator (approveDelegator). Server-only.
+  const signerKey = process.env.NEWTON_SIGNER_KEY?.trim() as Hex | undefined;
+  if (!signerKey) {
     return NextResponse.json(
-      { error: "NEWTON_API_KEY is not set on the server" },
+      { error: "NEWTON_SIGNER_KEY is not set on the server" },
       { status: 500 },
     );
   }
@@ -40,14 +43,17 @@ export async function POST(request: Request) {
 
   const chainId = Number(body.intent.chainId);
   const chain = chainFromId(chainId);
-  // Throwaway account so the SDK can attach wallet-client actions. It never
-  // signs; the user's EIP-712 signature is in the request body.
-  const account = privateKeyToAccount(generatePrivateKey());
+  // The SDK signs the gateway request with this account. It is not
+  // intent.from: the user's EIP-712 intent signature is in the request body.
+  const account = privateKeyToAccount(signerKey);
   const walletClient = createWalletClient({
     account,
     chain,
     transport: http(rpcUrl(chainId)),
-  }).extend(newtonWalletClientActions({ apiKey }));
+  }).extend(newtonWalletClientActions());
+  const wasmArgs = Array.isArray(body.wasmArgs)
+    ? body.wasmArgs
+    : [body.wasmArgs ?? "0x"];
 
   try {
     const { result } = await walletClient.evaluateIntentDirect({
@@ -61,14 +67,12 @@ export async function POST(request: Request) {
         functionSignature: body.intent.functionSignature,
       },
       intentSignature: body.intentSignature,
-      ...(body.wasmArgs ? { wasmArgs: body.wasmArgs } : {}),
+      wasmArgs,
       // Gateway timeout is seconds. The published SDK page sometimes labels ms.
       timeout: 30,
     });
 
-    const evaluationResult = Boolean(
-      result.evaluationResult ?? isAllow((result as { taskResponse?: { evaluationResult?: unknown } }).taskResponse?.evaluationResult),
-    );
+    const evaluationResult = result.allowed === true;
     const task = normalizeGatewayValue(result.task);
     const taskResponse = normalizeGatewayValue(result.taskResponse);
     const signatureData = normalizeGatewayValue(

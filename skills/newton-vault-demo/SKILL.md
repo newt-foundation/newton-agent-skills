@@ -56,8 +56,8 @@ not under `demos/` here.
 Names only. Never ask for values, never print them.
 
 - Funded curator `PRIVATE_KEY` (`~/.newton/.env` or process env)
-- Gateway key from `newton-cli keys`, injected as **both** `API_KEY` and
-  `NEWTON_API_KEY` ([credentials.md](references/credentials.md))
+- No gateway API key. `newton-cli` 0.7.7+ and VaultKit 3.1 sign gateway
+  calls with the curator key ([credentials.md](references/credentials.md))
 - Pack secret **names** the policy requires. `vaultsfyi`: `VAULTS_FYI_API_KEY`
   (local alias `VAULTSFYI_API_KEY`). `chainalysis`: `CHAINALYSIS_SANCTIONS_KEY`.
   `webacy`: `WEBACY_API_KEY`. Names come from the pack's `SecretsSchema`
@@ -120,7 +120,7 @@ If a loaded skill disagrees, this table wins for vault demos:
 | `createShield` logs | `allowNewVersion: true` (public RPCs cap `eth_getLogs`) |
 | Addresses | `getAddress()` before VaultKit |
 | `setParams` schema | NPM1 envelope; see [params-envelope.md](references/params-envelope.md) |
-| Secrets owner | Gateway matches API-key identity to Shield `getOwner()`. Transfer owner **or** use a curator-owned API key, then `setApprovedDelegate`. See [secrets-and-owner.md](references/secrets-and-owner.md) |
+| Secrets owner | Gateway admits `uploadSecrets` only when the signer is Shield `getOwner()`. Keep the curator as owner through `uploadSecrets`; any transfer comes after. See [secrets-and-owner.md](references/secrets-and-owner.md) |
 | `functionSignature` | From the policy handoff. Morpho branch only: `reallocate(((address,address,address,address,uint256),uint256)[])` |
 | Pack inputs | `prepareQueryOptions.<pack_id>` for packs that ship `prepareQuery`. Webacy screens `address` (the pegged token). Chainalysis screens `address` (the allocator). Same calldata twice when the gate is that input |
 | Vaults.fyi on testnet | Only when `vaultsfyi` is bound. `prepareQueryOptions.vaultsfyi.{network,vaultAddress,previousAllocationHash}` pointing at a **listed mainnet** vault. Pack wasm_args use `lastKnownAllocationHash` |
@@ -136,7 +136,7 @@ Stop and get confirmation before:
 | Live policy deploy | Uploads artifacts and spends gas |
 | `createShield` / new Shield **version** | Clone deploy. Bump version when a prior clone's owner was transferred |
 | Role grant / `setParams` / owner transfer / `uploadSecrets` | Binds the vault and gateway secrets |
-| First gateway evaluate / mined allow | Uses the API key and moves vault allocations |
+| First gateway evaluate / mined allow | Signed by the curator key and moves vault allocations |
 | Shareholder deposit | Moves the user's test USDC |
 | Vercel | Out of scope unless asked |
 
@@ -146,7 +146,7 @@ Stop and get confirmation before:
 - Inheriting `NewtonPolicyClient` on Morpho / Euler / Superform
 - Adding a pack the brief did not name
 - Wizard / Veda / BoringVault (`newton-vault-wizard`)
-- Putting `NEWTON_API_KEY` in the browser or `NEXT_PUBLIC_*`
+- Putting `PRIVATE_KEY` (the curator key) in the browser or `NEXT_PUBLIC_*`
 - Committing `policies/`, `shields/`, or `demos/` in this skills repo
 
 ## References

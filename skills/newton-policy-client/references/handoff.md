@@ -43,13 +43,15 @@ Never put private keys, RPC URLs, JWTs, or secrets JSON in this file.
 | `policies` | after wiring | Ordered `{ policy, handoff, expireAfterBlocks }`, length 1–8 |
 | `policyId` / `policyRevision` | after wiring | From `getPolicySetSnapshot()`, else `null` |
 | `taskManager` / `owner` | after wiring | From getters |
-| `ownerIsLoginWallet` | after wiring | `true` only after verified `setPolicyClientOwner` |
+| `ownerIsLoginWallet` | after wiring | `true` only after a verified `setPolicyClientOwner` to the user's wallet; `false` while the local key owns the client |
 | `registered` | after wiring | Whether `registerClient` ran |
 | `policyClientRegistry` | if registered | Registry address, else `null` |
 
 `newton-policy` secrets upload needs `policyClient`, each Policy address
-whose WASM calls `getSecrets()`, and `ownerIsLoginWallet: true`. If owner
-is still the local key, do not hand off to secrets upload.
+whose WASM calls `getSecrets()`, and a signer that is `getOwner()` (the
+gateway admits only the owner, or a session it granted). While the local key
+owns the client, it signs the upload. After a transfer, the user's wallet
+must sign it.
 
 Vault attach (`newton-vault-shield`) does not consume this file; it
 consumes the policy handoff and writes `shield-handoff.json`. Do not write
