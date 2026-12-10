@@ -105,6 +105,10 @@ Read in this order:
 
 When needed:
 
+- The protected contract is a token whose standard ABI must not change
+  (guarded ERC-20: register an attestation, then call `transfer` / `mint` /
+  `burn` as usual):
+  [references/guarded-token.md](references/guarded-token.md)
 - Upgradeable/existing proxies:
   [references/upgradeable-contracts.md](references/upgradeable-contracts.md)
 - Live deploy/register/bind:
@@ -123,6 +127,7 @@ source into this skill repo):
 |---|---|
 | [DirectERC20TransferPolicyClient.sol](templates/DirectERC20TransferPolicyClient.sol) | `src/` |
 | [DirectERC20TransferPolicyClient.t.sol](templates/DirectERC20TransferPolicyClient.t.sol) | `test/` |
+| [NewtonGuardedERC20.sol](templates/NewtonGuardedERC20.sol) / [.t.sol](templates/NewtonGuardedERC20.t.sol) | `src/` / `test/` (guarded token, instead of the wrapper) |
 | [DeployPolicyClient.s.sol](templates/DeployPolicyClient.s.sol) | `script/` |
 | [verify-policy-client.sh](templates/verify-policy-client.sh) | `script/` |
 | [foundry.toml](templates/foundry.toml) / [remappings.txt](templates/remappings.txt) | project root (merge if present) |
