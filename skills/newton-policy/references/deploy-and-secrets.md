@@ -9,9 +9,11 @@ When live deployment is requested, state at the beginning that deployment will
 eventually need:
 
 - A funded local `PRIVATE_KEY` (process environment or `~/.newton/.env`)
-- A Newton gateway API key with `RpcWrite` (`API_KEY`), or a `newton-cli
-  login` session the CLI hydrates one from. `policy deploy` uploads through
-  the gateway, so deploy needs it too, not only secrets / live evaluate
+- `newton-cli` 0.7.7 or newer. The gateway takes no API keys: each call is
+  signed by `PRIVATE_KEY` or a `--session` / `NEWTON_SESSION` file
+  ([setup-and-auth.md](setup-and-auth.md#gateway-signing)). `policy deploy`
+  uploads through the gateway, so deploy signs too. Secrets upload must be
+  signed by the policy client's `getOwner()`
 - `CHAIN_ID`
 - `RPC_URL`. Ethereum Sepolia (`11155111`) defaults to the public endpoint
   `https://ethereum-sepolia-rpc.publicnode.com`. Do not ask the user for a
@@ -37,9 +39,11 @@ After local simulation passes and before the first upload or transaction:
 3. Identify only the missing requirements. Verify secret-bearing environment
    variables by presence without printing their values.
 4. If `PRIVATE_KEY` is missing from both the process environment and
-   `~/.newton/.env`, or neither `API_KEY` nor a `newton-cli login` session
-   (`newton-cli auth`) is available, **stop**. Ask the user to inject them outside chat into
-   the process environment or `~/.newton/.env`. Resume only after a presence
+   `~/.newton/.env` (and no `NEWTON_SESSION` file is set for gateway calls),
+   **stop**. Ask the user to inject it outside chat into
+   the process environment or `~/.newton/.env`. If `newton-cli --version` is
+   below 0.7.7, stop and upgrade with `newtup`: older CLIs get `401` from the
+   gateway. Resume only after a presence
    check succeeds. If `RPC_URL` is unset and the target is Ethereum Sepolia
    (`11155111`), use `https://ethereum-sepolia-rpc.publicnode.com` for this
    session. If `RPC_URL` is unset on any other chain, **stop** and ask the
@@ -63,8 +67,8 @@ missing credentials, not a source to use.
 Never invent private keys, credential-bearing RPC URLs, contract addresses,
 chain IDs, or expiration values. The public Sepolia RPC above is the allowed
 exception when `RPC_URL` is unset on `11155111`. Do not print or commit
-credentials. Login/API-key setup is required for gateway operations (policy deploy
-uploads, secrets, live evaluate), but not for scaffold/build/local
+credentials. A gateway signing key is required for gateway operations (policy
+deploy uploads, secrets, live evaluate), but not for scaffold/build/local
 simulation.
 
 Policy lifecycle commands do not require the legacy full
@@ -82,9 +86,10 @@ Policy-client wiring has additional just-in-time inputs:
 The application contract must already implement `INewtonPolicyClient`. This
 skill wires an existing client; it does not implement or deploy the user's
 application contract. Use `newton-policy-client` to create that contract,
-bind attested intents, deploy the client with the local key, `setPolicies`
-(ordered set of 1–8 Policies), and transfer `setPolicyClientOwner` to the
-`newton-cli login` wallet before secrets.
+bind attested intents, deploy the client with the local key, and
+`setPolicies` (ordered set of 1–8 Policies). The local key stays owner, so it
+also signs secrets upload. A later `setPolicyClientOwner` to the user's wallet
+is optional and comes after secrets.
 
 ## End-to-end order
 
@@ -92,9 +97,10 @@ bind attested intents, deploy the client with the local key, `setPolicies`
 build
   → if published: policy packs show --format json (policy address, not PolicyData)
   → one policy deploy -p per policy (wasmCid on that Policy; empty for pure Rego)
-  → newton-policy-client: forge deploy / policy-client set-policies (1–8, ordered) / setPolicyClientOwner(login wallet) / policy-client register
-  → upload secrets when used (requires getOwner() == login wallet; once per Policy that calls getSecrets())
-  → optional live evaluate (EIP-712 sign + gateway newt_createTask)
+  → newton-policy-client: forge deploy / policy-client set-policies (1–8, ordered)
+  → upload secrets when used (signed by getOwner(); once per Policy that calls getSecrets())
+  → optional live evaluate (EIP-712 sign + gateway newt_createTask, signed by owner or approved delegator)
+  → optional newton-policy-client: approveDelegator / setPolicyClientOwner(user wallet) / policy-client register
 ```
 
 ## Orchestrated deploy
@@ -129,12 +135,8 @@ Before CLI 0.7.6, `policy deploy` resolved the policy factory from
 `deployments show` default to prod. The Policy then lands on the stagef
 factory (or the call reverts), `isPolicy` is false on the TaskManager's
 factory, and `setPolicies` reverts with `PolicyNotRegistered`. Fixed in 0.7.6
-(newton-prover-avs#834). Check `newton-cli --version`; run `newtup` to
-upgrade. If the user must stay on an older CLI, deploy with:
-
-```bash
-DEPLOYMENT_ENV=prod newton-cli policy deploy -p <policy-dir>
-```
+(newton-prover-avs#834). A CLI that old also cannot sign gateway uploads, so
+upgrade to 0.7.7 or newer with `newtup` instead of working around it.
 
 Never leave `DEPLOYMENT_ENV=stagef` set for a prod chain.
 
@@ -171,8 +173,8 @@ Useful options:
 
 - `--skip-cids`: reuse existing `dist/policy_cids.json`
 - `--secrets-schema-file <path>`: override auto-discovery
-- `--api-key` (or `API_KEY`): gateway key for the upload; omit to use the
-  login session
+- `--private-key` (or `PRIVATE_KEY`): signs the gateway upload; or
+  `--session <file>` (or `NEWTON_SESSION`)
 - `--gateway-url` (or `GATEWAY_URL`): override the gateway inferred from the
   chain
 
@@ -188,11 +190,11 @@ deploys the client with `forge` and binds policies with
 `registerClient` does **not** create or deploy a client contract. It
 registers an existing contract that implements `INewtonPolicyClient`.
 
-`setPolicies` is owner-only on the PolicyClient (`getOwner()`). After
-`newton-policy-client` transfers ownership to the login wallet, the local
-`PRIVATE_KEY` can no longer send that call, and this skill cannot sign as
-the dashboard Turnkey / MetaMask wallet. The login wallet can replace the
-set on the same client. Do not deploy a new client for a param or membership
+`setPolicies` is owner-only on the PolicyClient (`getOwner()`). If
+`newton-policy-client` transfers ownership to the user's wallet, the local
+`PRIVATE_KEY` can no longer send that call, and this skill cannot sign as a
+dashboard Turnkey / MetaMask wallet. The new owner can replace the set on
+the same client. Do not deploy a new client for a param or membership
 change.
 
 Bind the ordered set while the local key still owns the client. One policy
@@ -221,8 +223,9 @@ Ask for `<blocks>` if the user has not supplied an expiration policy. Each
 `expire_after` must be greater than 0. Pass the whole set on every
 replacement, including unchanged entries. Do not sort.
 
-Register after `setPolicyClientOwner(loginWallet)`, so the registry record
-belongs to the dashboard user from the start:
+If ownership moves to the login wallet, register after
+`setPolicyClientOwner(loginWallet)`, so the registry record belongs to the
+dashboard user from the start:
 
 ```bash
 newton-cli login
@@ -261,14 +264,16 @@ Only after:
 
 - The Policy has the intended `secretsSchemaCid` (and a non-empty `wasmCid`)
 - PolicyClient address is known
-- `getOwner()` on that client is the `newton-cli login` wallet (not the
-  local deploy key)
+- You can sign as `getOwner()` on that client: `PRIVATE_KEY` is the owner's
+  key, or `--session` / `NEWTON_SESSION` is a session that key granted
 - Secrets JSON matches `secrets_schema.json`
-- An RpcWrite gateway API key is available
+- `newton-cli` is 0.7.7 or newer
 
-The gateway authorizes `secrets upload` by matching the API key's dashboard
-identity to `getOwner()`. If owner is still the local key, stop and finish
-`setPolicyClientOwner(loginWallet)` in `newton-policy-client` first.
+The gateway admits `secrets upload` only when the request's signer is the
+client's on-chain `getOwner()` (read fresh from chain). An approved delegator
+is not enough. If ownership already moved to a wallet this skill cannot sign
+for, stop and tell the user that wallet must run the upload (with its key, or
+a session file it minted).
 
 Secrets are encrypted client-side and scoped to `(policy client, policy)`.
 CLI 0.7.5 and later name the policy argument `--policy-address` (earlier CLIs used
@@ -292,12 +297,12 @@ newton-cli --chain-id $CHAIN_ID secrets upload \
   --policy-address 0xPOLICY
 ```
 
-It reads `API_KEY` from the environment, or uses the login session when
-unset. Do not put the key on the command line.
+It signs with `PRIVATE_KEY` from the environment, or with `--session <file>`
+/ `NEWTON_SESSION`. Do not put the key itself on the command line.
 
 The gateway validates decrypted JSON against the on-chain schema before
-storage. Never show secrets file contents, echo the API key, or commit
-either. A later `setPolicies` that keeps the same policy address does not
+storage. Never show secrets file contents, the private key, or a session
+file, and never commit any of them. A later `setPolicies` that keeps the same policy address does not
 by itself require a new upload.
 
 ## Optional live evaluate
@@ -315,8 +320,8 @@ Report:
 
 - Chain/environment
 - Policy addresses in set order (1–8), each `wasmCid` or pure-Rego
-- PolicyClient address, `policyId`, `policyRevision`, `getOwner()` (login
-  wallet), and registration state
+- PolicyClient address, `policyId`, `policyRevision`, `getOwner()` (local
+  key, or the user's wallet after a transfer), and registration state
 - Whether params and secrets were configured
 - Live evaluate result, only if requested
 - That a later change is another `setPolicies` by the current owner on this
@@ -333,7 +338,7 @@ Deployment is done when:
 
 - Each Policy is deployed (or a published policy address was reused).
 - PolicyClient is registered when required, `policy-client show` matches
-  the ordered set, and `getOwner()` is the login wallet.
+  the ordered set, and `getOwner()` is the intended owner.
 - Params are inside that `setPolicies` call (before owner transfer, when
   this skill's key is the owner).
 - Secrets are uploaded when WASM uses them, once per such policy.

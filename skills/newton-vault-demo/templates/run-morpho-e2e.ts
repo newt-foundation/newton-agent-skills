@@ -2,7 +2,11 @@
  * Morpho + vaultsfyi gold path for newton-vault-demo.
  * Default: print a plan. Pass flags after the user confirms each live step:
  *
- *   --create --params --allocator --delegate --owner --secrets --allow --deny
+ *   --create --params --allocator --delegate --secrets --allow --deny
+ *
+ * --all runs those. --owner (transfer the Shield to DASHBOARD_OWNER) is
+ * optional, never part of --all, and runs after --secrets: the gateway admits
+ * uploadSecrets only when the signer (this curator key) is getOwner().
  *
  * Do not invent VAULT, markets, or the listed Vaults.fyi override.
  * Copy into shields/<slug>/ and install peers from templates/package.json.
@@ -50,6 +54,8 @@ const VAULTKIT_REALLOCATE =
 
 const flags = new Set(process.argv.slice(2).filter((arg) => arg.startsWith('--')))
 function want(name: string): boolean {
+  // --owner is never implied by --all.
+  if (name === 'owner') return flags.has('--owner')
   return flags.has('--all') || flags.has(`--${name}`)
 }
 
@@ -119,7 +125,7 @@ function innerPackParams(
   return inner
 }
 
-const live = ['create', 'params', 'allocator', 'delegate', 'owner', 'secrets', 'allow', 'deny'] as const
+const live = ['create', 'params', 'allocator', 'delegate', 'secrets', 'owner', 'allow', 'deny'] as const
 const requested = live.filter((name) => want(name))
 
 const handoffPath = requiredEnv('POLICY_HANDOFF')
@@ -148,7 +154,7 @@ console.log('plan', {
 })
 
 if (requested.length === 0) {
-  console.log('Pass --create / --params / --allocator / --delegate / --owner / --secrets / --allow / --deny after confirmation')
+  console.log('Pass --create / --params / --allocator / --delegate / --secrets / --allow / --deny (and optional --owner) after confirmation')
   process.exit(0)
 }
 
@@ -175,9 +181,12 @@ if (twoAllocators) {
   policyDef = policyDef.with(chainalysis)
 }
 
+// VaultKit 3.1 signs gateway calls with walletClient (or a `session` from
+// @newton-xyz/sdk createNewtonSession) and takes no apiKey. This call still
+// uses the 2.x createShield shape (policyAddress); 3.x takes one Policy per
+// pack (policies: { <packId>: address }). The port is newton-agent-skills#9.
 const shield = (
   await createShield({
-    apiKey: requiredEnv('NEWTON_API_KEY'),
     walletClient,
     rpc,
     vault,
@@ -266,27 +275,6 @@ if (want('delegate')) {
   }
 }
 
-if (want('owner')) {
-  const dashboard = getAddress(requiredEnv('DASHBOARD_OWNER'))
-  const current = await publicClient.readContract({
-    address: shield.policyClientAddress,
-    abi: morphoAbi,
-    functionName: 'getOwner',
-  })
-  if (current.toLowerCase() === dashboard.toLowerCase()) {
-    console.log('getOwner already dashboard identity')
-  } else {
-    ownerTx = await walletClient.writeContract({
-      address: shield.policyClientAddress,
-      abi: morphoAbi,
-      functionName: 'setPolicyClientOwner',
-      args: [dashboard],
-    })
-    await publicClient.waitForTransactionReceipt({ hash: ownerTx })
-    console.log('setPolicyClientOwner', ownerTx)
-  }
-}
-
 if (want('secrets')) {
   const secrets: Record<string, Record<string, string>> = {
     vaultsfyi: { VAULTS_FYI_API_KEY: packSecret() },
@@ -299,6 +287,33 @@ if (want('secrets')) {
   await shield.uploadSecrets(secrets)
   secretsUploaded = true
   console.log('uploadSecrets ok')
+}
+
+// Optional and explicit only. After this, the curator is no longer getOwner():
+// a later uploadSecrets must be signed by DASHBOARD_OWNER (or a session it
+// grants), and so must every later evaluate (--allow / --deny). The gateway
+// admits getOwner() or isDelegator(caller); the Shield's setApprovedDelegate
+// only covers the on-chain executeDirect, and the Shield's NewtonPolicyClient
+// has no approveDelegator. Pass --owner in its own run, after --allow / --deny.
+if (want('owner')) {
+  const dashboard = getAddress(requiredEnv('DASHBOARD_OWNER'))
+  const current = await publicClient.readContract({
+    address: shield.policyClientAddress,
+    abi: morphoAbi,
+    functionName: 'getOwner',
+  })
+  if (current.toLowerCase() === dashboard.toLowerCase()) {
+    console.log('getOwner already DASHBOARD_OWNER')
+  } else {
+    ownerTx = await walletClient.writeContract({
+      address: shield.policyClientAddress,
+      abi: morphoAbi,
+      functionName: 'setPolicyClientOwner',
+      args: [dashboard],
+    })
+    await publicClient.waitForTransactionReceipt({ hash: ownerTx })
+    console.log('setPolicyClientOwner', ownerTx)
+  }
 }
 
 function loadAllocations(): { marketParams: MarketParams; assets: bigint }[] {

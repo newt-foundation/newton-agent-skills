@@ -31,14 +31,14 @@ Working two-allocator bind from this dogfood (reuse only with this vault):
 - Shield v6 `0x45D37d1D18EDb221C808E38e120665EcD9023e3E`
 - Clean allocator `0xd232c8d0Dc8069eBA108954A5f2307752547Df1a`
 - Sanctioned allocator (OFAC SDN / SECONDEYE SOLUTION) `0x1da5821544e25c636c1417Ba96Ade4Cf6D2f9B5A`
-- Shield owner (gateway API-key identity) `0x216931A25973ED4EC13cD12cc810319ba6D6E05A`
+- Shield owner `0x216931A25973ED4EC13cD12cc810319ba6D6E05A` (must sign `uploadSecrets`)
 
 Do **not** reuse these Policies / Shields — they were bound to the wrong
 params schema, or their Shield owner is a different dashboard wallet:
 
 - Policy `0x11007A4F2948ddD045dE06e5Fe81ba7a846e70e2` +
   Shield v5 `0xC703f65d7D43FFc488592Cc51192a129D02f448E`
-  (owner `0xF216…`; API key for `0x2169…` cannot `newt_createTask`)
+  (owner `0xF216…`; a `0x2169…` signer cannot `newt_createTask`)
 
 - Policy nested schema `0xBc03789c4060099e1bf038257c228a3bc9dfeF1D` +
   Shield v0 `0x35b62B3af903ea15c4051C8d36569D86aB2D3a36`

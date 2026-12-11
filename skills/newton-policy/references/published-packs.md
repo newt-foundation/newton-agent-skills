@@ -73,8 +73,8 @@ Run it once per policy directory. Record each Policy address. Hand the
 ordered list to `newton-policy-client` for `setPolicies`.
 
 Secrets, when `policy.js` calls `getSecrets()`, are scoped to
-`(policy client, policy)` after the client owner is the login wallet. One
-upload per such policy. See [deploy-and-secrets.md](deploy-and-secrets.md).
+`(policy client, policy)` and must be uploaded by the client's `getOwner()`
+key (or a session it granted). One upload per such policy. See [deploy-and-secrets.md](deploy-and-secrets.md).
 
 ## Handoff
 

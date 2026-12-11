@@ -33,11 +33,10 @@ and calls `evaluateIntentDirect` on a `NewtonPolicyClient`.
 shareholders; reallocations go through Newton. When the brief is
 two-allocator, add that the allocator identity is screened.
 
-The curator Route Handler uses `NEWTON_API_KEY` and the curator
-`PRIVATE_KEY` (approved delegate after owner transfer). Keep both off
-`NEXT_PUBLIC_*`. The connected browser wallet on `/curator` is display
-unless you later wire `executeDirect` from the wallet; dogfood may use
-one key for both views.
+The curator Route Handler uses the curator `PRIVATE_KEY`, which also signs
+VaultKit's gateway calls (no API key). Keep it off `NEXT_PUBLIC_*`. The
+connected browser wallet on `/curator` is display unless you later wire
+`executeDirect` from the wallet; dogfood may use one key for both views.
 
 On a two-allocator brief the curator view is an allocator **dropdown**
 plus two destination CTAs: **Move funds to dummy market** and **Move

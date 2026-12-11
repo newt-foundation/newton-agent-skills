@@ -44,7 +44,8 @@ try {
 }
 ```
 
-A `401` is usually the wrong Newton API-key environment. A MetaMorpho
+A `401` means the gateway refused the request signature (VaultKit before
+3.1, or clock skew). A `403` means the signer is not the Shield owner. A MetaMorpho
 role revert after Newton allow means the clone is not curator / owner /
 allocator.
 
@@ -84,7 +85,7 @@ sanctioned address or a fake risk score.
 | Path | What it proves | Needs |
 |---|---|---|
 | Typecheck / encode | App compiles; calldata is well-typed | Node + packages |
-| `createShield` + `setParams` + `uploadSecrets` | Clone and policy bind work | Funded key, API key, RPC |
+| `createShield` + `setParams` + `uploadSecrets` | Clone and policy bind work | Funded curator key (Shield owner), RPC |
 | `assertIntentBlocked` | Policy denies this intent | Delegate approval; **no** vault role |
 | Mined typed allow | Vendor accepts the forwarded call | Shield holds the vault role |
 

@@ -37,15 +37,18 @@ On the first turn, tell the user they will eventually need (names only; do
 not ask for values yet):
 
 - A funded local `PRIVATE_KEY` in the process environment or `~/.newton/.env`
-  (`forge` / `cast` deploy; not the dashboard login wallet)
-- A Newton gateway API key from `newton-cli keys` (live `newt_createTask`)
+  (`forge` / `cast` deploy; not the dashboard login wallet). While it owns the
+  client, it also signs gateway calls (secrets upload, live
+  `newt_createTask`). The gateway takes no API keys: the client owner, a
+  session it grants, or an approved delegator signs each call
 - Target chain/environment
 - RPC endpoint. On Ethereum Sepolia (`11155111`), this skill uses
   `https://ethereum-sepolia-rpc.publicnode.com` unless `RPC_URL` is already
   set. Do not ask the user for a Sepolia URL.
-- The `newton-cli login` wallet address (dashboard / Turnkey / MetaMask). That
-  wallet must become PolicyClient owner so gateway secrets and live evaluate
-  resolve. This skill cannot sign as that wallet.
+- Only if the user wants their own wallet to own the client: that wallet's
+  address (often the `newton-cli login` wallet). After a transfer, that wallet
+  must sign secrets uploads, `setPolicies`, and its own gateway calls. This
+  skill cannot sign as a dashboard / Turnkey / MetaMask wallet.
 - TaskManager and Policy addresses
 - Whether PolicyClientRegistry registration is required
 
@@ -59,8 +62,8 @@ intent shape is agreed.
 
 ## Credential safety
 
-- Never ask the user to paste a dashboard JWT, private key, API key, or RPC
-  credential into chat.
+- Never ask the user to paste a dashboard JWT, private key, session file, or
+  RPC credential into chat.
 - Never put credentials in source files, committed files, or a project-local
   `.env`.
 - Prefer existing local credentials from the process environment and
@@ -89,10 +92,12 @@ inspect application
   → forge build + forge test
   → optional deploy with local key as owner
   → newton-cli policy-client set-policies (ordered set, 1–8; local key)
-  → setPolicyClientOwner(login wallet) via cast
-  → optional newton-cli policy-client register (login wallet signs in browser)
   → verify with newton-cli policy-client show
-  → optional live evaluate: EIP-712 sign + gateway newt_createTask
+  → optional secrets upload (newton-policy) and live evaluate: EIP-712 sign +
+    gateway newt_createTask, signed by the owner (local key)
+  → optional approveDelegator(server key) for a demo backend
+  → optional setPolicyClientOwner(user wallet) via cast
+  → optional newton-cli policy-client register (login wallet signs in browser)
 ```
 
 Read in this order:
@@ -188,17 +193,19 @@ wrong chain, wrong target/selector/arguments, stale response. Details in
 After tests pass, if the user asked to deploy:
 
 1. Reuse TaskManager / Policy / RPC / signer from user input, process
-   environment, or `~/.newton/.env`. Record the `newton-cli login` wallet
-   address (from a prior login printout, or ask for the address only).
+   environment, or `~/.newton/.env`. If ownership will move, record the
+   target wallet address (from a prior `newton-cli login` printout, or ask
+   for the address only).
 2. Stop if `PRIVATE_KEY` is missing. If `RPC_URL` is unset and the chain is
    Ethereum Sepolia (`11155111`), use
    `https://ethereum-sepolia-rpc.publicnode.com`. If `RPC_URL` is unset on
    any other chain, stop.
 3. Summarize chain, constructor args (owner = local key), the `setPolicies`
-   set (addresses in order, each `expireAfter`), register txs, and the later
-   `setPolicyClientOwner` to the login wallet.
+   set (addresses in order, each `expireAfter`), register txs, and any
+   later `setPolicyClientOwner` to the user's wallet.
 4. Wait for explicit confirmation.
-5. Deploy, `set-policies`, transfer owner, optionally register, then verify
+5. Deploy, `set-policies`, secrets and evaluate if requested, then
+   (optionally) approve a delegator, transfer owner, and register. Verify
    with `policy-client show`.
 
 Do **not** set the constructor owner to the login wallet. Then `setPolicies`
@@ -213,11 +220,19 @@ record**, not `getOwner()`. Do **not** use `newton-cli task` or
 `newton-cli policy-client` for evaluation. Evaluate with the gateway
 procedure in [evaluate-intent-direct.md](references/evaluate-intent-direct.md).
 
-## Ownership transfer is one-way for the local key
+## Who signs gateway calls
 
-Gateway secrets, client-scoped simulate, and `newt_createTask` check
-`getOwner()` against the dashboard identity behind `newton-cli login`
-(Turnkey / MetaMask). The local `PRIVATE_KEY` cannot sign as that wallet.
+The gateway authenticates each call by its `X-Newton-Auth` wallet signature
+([evaluate-intent-direct.md](references/evaluate-intent-direct.md#auth-x-newton-auth)).
+Secrets upload is admitted only when the signer is `getOwner()`.
+`newt_createTask` is admitted for `getOwner()` or an approved delegator
+(`approveDelegator`). A session key counts as the wallet that granted it.
+There is no API key and no dashboard-identity check.
+
+So the local key that deploys the client can also upload secrets and run
+live evaluate while it is owner. No transfer is needed for that.
+
+## Ownership transfer is one-way for the local key
 
 Required first-time sequence, all signed by the local key:
 
@@ -225,24 +240,29 @@ Required first-time sequence, all signed by the local key:
 2. `newton-cli policy-client set-policies` while that key is still owner.
    Pass the complete ordered set (1–8). Each entry is
    `{ "policy", "params", "expire_after" }` with `expire_after > 0`.
-3. `setPolicyClientOwner(loginWallet)` via `cast send`.
-4. Optional `newton-cli policy-client register`: the login wallet signs
+3. Verify `policy-client show` matches the set. `newton-policy` may now
+   upload secrets, signed by this key.
+4. Optional: approve a server key (for example a demo backend's
+   `NEWTON_SIGNER_KEY`) with `approveDelegator`, so it can keep calling
+   `newt_createTask` after a transfer.
+5. Optional, only if the user wants their own wallet to own the client:
+   `setPolicyClientOwner(userWallet)` via `cast send`. From then on that
+   wallet signs secrets uploads, `setPolicies`, and its own gateway calls.
+6. Optional `newton-cli policy-client register`: the login wallet signs
    `registerClient` in the dashboard, so the registry record is the login
    wallet from the start. (Registering earlier with the local key via
    `cast send` also works, but then the registry record must be moved too.)
-5. Verify `getOwner()` is the login wallet and `policy-client show` matches
-   the set. Then `newton-policy` may upload secrets.
 
-Registry `setClientOwner` is **not** that call. It changes the
+Registry `setClientOwner` is **not** `setPolicyClientOwner`. It changes the
 PolicyClientRegistry record owner, not PolicyClient `getOwner()`. Secrets,
 `setPolicies`, and `setPolicyClientOwner` all use `getOwner()`. The two owners
 can diverge if you transfer one and not the other. If the client is
 registered and you move contract ownership, also update the registry record
 so they match — they are not substitutes.
 
-That last `setPolicyClientOwner` step is not repeatable from the local key
-after transfer. The login wallet can still call `setPolicies` on this same
-client. A routine param or membership change does **not** need a new client.
+The `setPolicyClientOwner` step is not repeatable from the local key after
+transfer. The new owner can still call `setPolicies` on this same client. A
+routine param or membership change does **not** need a new client.
 
 `setPolicies` replaces the entire set. Pass every entry you want to keep,
 including unchanged ones. Every successful call increments `policyRevision`,
@@ -251,8 +271,8 @@ attestations. Reordering changes the id. Cap is 8 (`TooManyPolicies`). An
 empty set reverts (`EmptyPolicySet`). Do not sort or deduplicate; repeated
 addresses stay separate entries.
 
-After the transfer, this skill cannot sign `setPolicies` (dashboard Turnkey /
-MetaMask). Stop and tell the user the owner must sign that replacement.
+After a transfer to a dashboard Turnkey / MetaMask wallet, this skill cannot
+sign `setPolicies`. Stop and tell the user the owner must sign that replacement.
 Do not deploy a second client to avoid that signature.
 
 Details: [references/deployment-and-wiring.md](references/deployment-and-wiring.md).
@@ -279,7 +299,9 @@ When the user asks for a gateway round-trip, do **not** call
    | `11155111`, `84532` | `https://gateway.testnet.newton.xyz/rpc` |
    | `1`, `8453` | `https://gateway.newton.xyz/rpc` |
 
-   Bearer API key. JSON-RPC `id` is a UUID string. `timeout` is seconds.
+   Signed with an `X-Newton-Auth` header by the owner or an approved
+   delegator (SDK 1.5 `newtonWalletClientActions` does it; no API key).
+   JSON-RPC `id` is a UUID string. `timeout` is seconds.
    `function_signature` in the body is hex-encoded UTF-8 of the ABI string.
 4. Allow is `task_response.allowed` (true only when every policy in the set
    allowed). Pass `task`, `task_response`, and `signature_data` into
@@ -300,7 +322,7 @@ until the policy skill fills them.
 Write `client-handoff.json` at the Foundry project root after tests, and
 again after live wiring (ordered `policies`, `policyId`, `policyRevision`,
 `ownerIsLoginWallet`, registry, plus `userArgs` / `target` for a UI). Secrets upload in `newton-policy` needs `policyClient`, each Policy
-address whose WASM calls `getSecrets()`, and `ownerIsLoginWallet: true`.
+address whose WASM calls `getSecrets()`, and a signer that is `getOwner()`.
 If the user wants a frontend, hand off to `newton-demo` with that file.
 
 ## Completion report
@@ -314,7 +336,8 @@ Tell the user:
 - Paths of consumed `policy-handoff.json` and written `client-handoff.json`
 - For live work: chain, client address, ordered policy addresses,
   `policyId` / `policyRevision` from `getPolicySetSnapshot()`, TaskManager,
-  `getOwner()` (login wallet after transfer), registration state, and
+  `getOwner()` (local key, or the user's wallet after a transfer), any
+  approved delegator, registration state, and
   gateway evaluate result if requested, without exposing secrets. Later
   set changes are another `setPolicies` by the current owner on this client.
 - Friction or gaps discovered in the skill

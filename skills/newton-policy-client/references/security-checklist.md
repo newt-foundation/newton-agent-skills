@@ -32,10 +32,12 @@ Run this before compiling is considered done. Fail closed.
       not invented
 - [ ] Constructor `policyClientOwner` is the local deploy key, not the
       dashboard / `newton-cli login` wallet
-- [ ] After `setPolicies` (and optional register), ownership is transferred to
-      the login wallet with `setPolicyClientOwner` when secrets or gateway
-      evaluate are in scope. Do not use registry `setClientOwner` for that
-      (registry record only; the two owners can diverge)
+- [ ] Whoever signs gateway calls is `getOwner()` (secrets upload, evaluate)
+      or an approved delegator (evaluate only). If ownership moves to the
+      user's wallet with `setPolicyClientOwner`, secrets were uploaded and any
+      server key approved with `approveDelegator` first. Do not use registry
+      `setClientOwner` for that (registry record only; the two owners can
+      diverge)
 - [ ] Later param or membership changes are another `setPolicies` by the
       current owner on this client. Preserve order. Do not deploy a
       replacement client for that (see

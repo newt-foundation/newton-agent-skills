@@ -1,7 +1,9 @@
 # Newton demo app
 
-Fill `demo-config.json` from `client-handoff.json`. Inject `NEWTON_API_KEY`
-into `.env.local` (never `NEXT_PUBLIC_*`). Ethereum Sepolia RPC defaults to
+Fill `demo-config.json` from `client-handoff.json`. Inject `NEWTON_SIGNER_KEY`
+into `.env.local` (never `NEXT_PUBLIC_*`). It signs the Route Handler's
+gateway calls, so it must be the PolicyClient's `getOwner()` or an approved
+delegator. The gateway takes no API keys. Ethereum Sepolia RPC defaults to
 `https://ethereum-sepolia-rpc.publicnode.com` if `NEXT_PUBLIC_RPC_URL` is
 unset.
 

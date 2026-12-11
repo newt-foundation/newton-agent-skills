@@ -39,7 +39,8 @@ not ask for values yet):
 
 - A funded curator `PRIVATE_KEY` in the process environment or
   `~/.newton/.env` (VaultKit `walletClient`; not the dashboard login wallet)
-- A Newton gateway API key from `newton-cli keys` (`NEWTON_API_KEY`)
+- No gateway API key. VaultKit 3.1 signs gateway calls with the curator
+  `walletClient`, which must be the Shield's `getOwner()` for `uploadSecrets`
 - Target chain. Newton gateway `env` is always `prod` (testnet production
   on Sepolia / Base Sepolia)
 - RPC endpoint. On Ethereum Sepolia (`11155111`), this skill uses
@@ -75,7 +76,7 @@ already used `newton-cli policy packs`. Do not call `setPolicy` or
 
 Read [references/credentials.md](references/credentials.md). Short form:
 
-- Never ask the user to paste a dashboard JWT, private key, API key, or RPC
+- Never ask the user to paste a dashboard JWT, private key, session, or RPC
   credential into chat
 - Never put credentials in source files, committed files, or a
   project-local `.env`
@@ -152,7 +153,7 @@ After the script typechecks, if the user asked to attach on-chain:
 1. Reuse Policy / packs / RPC / signer from the policy handoff, process
    environment, or `~/.newton/.env`
 2. Stop if `policy` in the handoff is `null`
-3. Stop if `PRIVATE_KEY` or `NEWTON_API_KEY` is missing. If `RPC_URL` is
+3. Stop if `PRIVATE_KEY` is missing. If `RPC_URL` is
    unset, Ethereum Sepolia may use the PublicNode URL above and Base
    Sepolia may use `https://base-sepolia-rpc.publicnode.com`. If `RPC_URL`
    is unset on any other chain, stop
@@ -168,15 +169,28 @@ After the script typechecks, if the user asked to attach on-chain:
 Do **not** use `newton-cli policy-client`, `newton-cli task`, or a
 `newton-cli vault` / `shield` subcommand. Do **not** call
 `newton-cli secrets upload` for this path; VaultKit
-`shield.uploadSecrets` encrypts and uploads with `NEWTON_API_KEY`.
+`shield.uploadSecrets` encrypts and uploads, signed by the curator
+`walletClient`.
 
-Gateway `uploadSecrets` still matches the API-key dashboard identity to
-Shield `getOwner()`. If they differ, follow
-[`newton-vault-demo` secrets-and-owner.md](../newton-vault-demo/references/secrets-and-owner.md):
-`setParams` and `setApprovedDelegate` while the curator still owns the
-clone, then `setPolicyClientOwner(dashboardWallet)` (or use a
-curator-owned API key). After that transfer the curator cannot
-`setParams` on that version.
+The gateway admits `uploadSecrets` only when the request's signer is Shield
+`getOwner()`. The curator owns a fresh clone, so keep it as owner through
+`setParams` and `uploadSecrets`. Transfer with
+`setPolicyClientOwner(otherWallet)` only if the user asks, and only after
+those steps; see
+[`newton-vault-demo` secrets-and-owner.md](../newton-vault-demo/references/secrets-and-owner.md).
+After that transfer the curator cannot `setParams` or upload secrets on that
+version.
+
+VaultKit 3.1 signs every gateway call (`createShield` reads, `uploadSecrets`,
+evaluate) with the curator `walletClient`, or with a `session` from
+`@newton-xyz/sdk` `createNewtonSession`. It takes no API key. The gateway
+admits `uploadSecrets` only when that signer is the Shield's `getOwner()`.
+Needs VaultKit 3.1 or later: 3.0 sends an API key, which the gateway
+refuses. The templates still pass the 2.x `createShield` shape
+(`policyAddress`); 3.x takes one Policy per pack
+(`policies: { <packId>: address }`). Until
+[#9](https://github.com/newt-foundation/newton-agent-skills/issues/9) lands,
+pass `policies` yourself when adapting a template.
 
 ## Completion report
 
@@ -189,8 +203,7 @@ Tell the user:
 - Role granted (or who must grant it)
 - Allow: transaction hash + task id. Deny: `assertIntentBlocked` reason +
   task id (no transaction hash)
-- Env var **names** used (`PRIVATE_KEY`, `RPC_URL`, `NEWTON_API_KEY`,
-  pack secret names). Never values
+- Env var **names** used (`PRIVATE_KEY`, `RPC_URL`, pack secret names). Never values
 - Friction or gaps discovered in the skill or VaultKit
 
 ## Dogfood scenarios

@@ -1,7 +1,7 @@
 # Local policy loop reference
 
 Use this for scaffold → author → build → simulate → iterate. Dashboard login
-and gateway API keys are not required.
+and gateway signing keys are not required.
 
 If the brief names published packs (`vaultsfyi`, `webacy`, `chainalysis`, …)
 or more than one rule, read [published-packs.md](published-packs.md)

@@ -47,7 +47,7 @@ page onto a Shield demo.
 
 Secrets upload (`newton-cli secrets upload`) stays in `newton-policy`. The
 demo UI must not collect production secrets. If `secretsRequired` is true,
-the policy skill must finish upload (owner = login wallet) before a live
+the policy skill must finish upload (signed by `getOwner()`) before a live
 gateway evaluate will succeed.
 
 ## Checkpoints
@@ -59,7 +59,7 @@ Stop and get confirmation before:
 | Missing product decisions | Do not invent policy rules or addresses |
 | Live policy deploy | Uploads artifacts and spends gas |
 | Live client deploy / `setPolicies` / owner transfer | Binds the ordered policy set on the client |
-| First gateway evaluate | Uses `NEWTON_API_KEY` and the login-wallet owner check |
+| First gateway evaluate | Signed by `NEWTON_SIGNER_KEY`; the gateway checks it is `getOwner()` or an approved delegator |
 | First attested application tx | Moves user funds / state |
 | Vercel / production deploy | Out of scope unless the user asked |
 
@@ -70,6 +70,6 @@ Foundry tests (`forge test`) must pass before the first live application tx.
 - Re-author Rego because the UI needs a field — change the policy skill
   artifacts, then refresh the handoff
 - Call `newton-cli policy-client` or `newton-cli task`
-- Put the API key in the Next.js client bundle
+- Put `NEWTON_SIGNER_KEY` in the Next.js client bundle
 - Vendor `newton-contracts` source into the demo app
 - Commit `policies/`, `policy-clients/`, or `demos/` in this skills repo

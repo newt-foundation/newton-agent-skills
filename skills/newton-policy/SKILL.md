@@ -1,8 +1,8 @@
 ---
 name: newton-policy
 description: >-
-  Install newton-cli, authenticate with Newton when required, create gateway
-  API keys, and run the generic policy workflow (scaffold, author, build,
+  Install newton-cli, sign gateway calls with the owner wallet or a session
+  key, and run the generic policy workflow (scaffold, author, build,
   simulate, iterate, and optionally deploy). Bind published policy packs
   (vaultsfyi, webacy, chainalysis, …) via `newton-cli policy packs`, one
   Policy per rule. A client composes up to 8 of those Policies with
@@ -40,9 +40,11 @@ not ask for values yet):
 
 - A funded local `PRIVATE_KEY` in the process environment or `~/.newton/.env`
   (CLI / Foundry deploys; not the dashboard login wallet)
-- A Newton gateway API key with `RpcWrite` from `newton-cli keys` (`API_KEY`),
-  or a `newton-cli login` session the CLI hydrates one from. Needed for
-  `policy deploy` uploads, secrets upload, and live evaluate; not for local
+- `newton-cli` 0.7.7 or newer. Gateway calls are signed by a wallet
+  (`X-Newton-Auth`); there are no gateway API keys. `policy deploy` uploads
+  sign with `PRIVATE_KEY`. Secrets upload and live evaluate must be signed by
+  the policy client's on-chain owner (or an approved delegator), with its key
+  or a session file from `newton-cli session create`. Not needed for local
   simulate
 - Target chain/environment
 - RPC endpoint. On Ethereum Sepolia (`11155111`), this skill uses
@@ -109,13 +111,13 @@ consume it. A set is several handoffs in evaluation order.
 
 ### Authenticated / live workflow
 
-Authentication is required only when the requested operation needs dashboard
-or gateway access, such as:
+A signing key is required only when the operation calls the gateway:
 
-- Managing gateway API keys
+- `policy deploy` / `policy-files upload-cids` (CID upload)
 - Uploading secrets
 - Live gateway evaluate (`newt_createTask` via `newton-policy-client`)
-- Any command that explicitly reports that dashboard authentication is needed
+
+A dashboard login is required only for `policy-client register`.
 
 Do not force login merely to scaffold, author, build, or locally simulate.
 For deploy/client/secrets/evaluate details, read
@@ -123,29 +125,33 @@ For deploy/client/secrets/evaluate details, read
 
 ## Authentication checkpoint
 
-When an authenticated operation is needed:
+For a gateway call:
 
-1. Run a non-secret authenticated check appropriate to the operation. For
-   gateway-key setup, use `newton-cli keys list`.
-2. If it succeeds and a usable active key exists, continue without login.
-3. If it reports `Not logged in`, run:
+1. Confirm `newton-cli --version` is 0.7.7 or newer. Older CLIs send API keys
+   and get `401 missing X-Newton-Auth header`.
+2. Confirm by presence only that `PRIVATE_KEY` (or `NEWTON_SESSION`) is set.
+   For secrets upload and evaluate it must be the policy client owner's key,
+   an approved delegator's key, or a session that key granted.
+3. To keep the owner key offline, mint a session once:
+   `newton-cli session create --private-key "$PRIVATE_KEY" --hours 24 --out <file>`,
+   then pass `--session <file>`. See
+   [setup-and-auth.md](references/setup-and-auth.md#gateway-signing).
 
-   ```bash
-   newton-cli login
-   ```
+For `policy-client register` (dashboard login):
 
-4. Give the user the URL printed by the CLI and **pause**. The user must sign
+1. Run `newton-cli login`.
+2. Give the user the URL printed by the CLI and **pause**. The user must sign
    up/sign in, link a wallet, and approve browser/wallet interactions.
-5. Resume only after the CLI prints `Login successful.` and a wallet address.
-6. Re-run the non-secret authenticated check; never verify by printing the JWT.
+3. Resume only after the CLI prints `Login successful.` and a wallet address.
+   Never verify by printing the JWT.
 
 If login says no wallet is linked, ask the user to link one in the dashboard,
 then rerun `newton-cli login`.
 
 ## Credential safety
 
-- Never ask the user to paste a dashboard JWT, private key, API key, or RPC
-  credential into chat.
+- Never ask the user to paste a dashboard JWT, private key, session file, or
+  RPC credential into chat.
 - Never run `newton-cli auth token` for routine verification: it prints the JWT
   into terminal/transcript output.
 - Never run `newton-cli … --help` with secrets in the environment or
@@ -155,13 +161,13 @@ then rerun `newton-cli login`.
   `.env`.
 - Treat the scaffolded `.env.example` only as a variable checklist. Inject
   populated values through the real process environment or `~/.newton/.env`.
-- Prefer existing local credentials from the process environment,
-  `~/.newton/.env`, and the CLI's encrypted/local key cache.
+- Prefer existing local credentials from the process environment and
+  `~/.newton/.env`. Keep session files outside the repo; never print them.
 - Never source a project-local `.env`, a `.env` beside a user-specified CLI
   binary, another repo checkout, or shell rc files. A custom `newton-cli`
   path does not change where secrets are loaded from.
 - For live deployment, at the deploy checkpoint ask the user to inject missing
-  `PRIVATE_KEY` (and `API_KEY` when there is no login session) into the
+  `PRIVATE_KEY` (or a `NEWTON_SESSION` file path) into the
   process environment or `~/.newton/.env`. On Sepolia, use the public RPC above if `RPC_URL` is
   unset; on other chains, ask them to inject `RPC_URL` the same way. Verify
   only whether required variables are set; never print their values.
@@ -201,9 +207,9 @@ Rules:
   `fetch-event`. Use Newton WIT imports, not those globals.
 - Stay local until build/simulate behavior matches the user's goal.
 - Do not deploy unless the user explicitly requests or confirms deployment.
-- With CLI 0.7.5 or older (any chain), upgrade with `newtup` or deploy with
-  `DEPLOYMENT_ENV=prod`, and confirm `isPolicy` on the TaskManager's factory
-  before binding
+- Live deploy needs CLI 0.7.7 or newer (older CLIs cannot sign gateway
+  uploads). Upgrade with `newtup`, and confirm `isPolicy` on the
+  TaskManager's factory before binding
   ([deploy-and-secrets.md](references/deploy-and-secrets.md)).
 - After each build, confirm the WASM imports only `newton:provider/http`
   and `newton:provider/secrets` ([policy-loop.md](references/policy-loop.md)).
@@ -229,13 +235,12 @@ Tell the user:
 
 Test this draft with:
 
-1. **Fresh user:** no account/credentials → browser signup → wallet link →
-   gateway key creation.
-2. **Returning user:** `~/.newton/.env` (`PRIVATE_KEY` / `RPC_URL`) plus an
-   active `newton-cli keys` cache → no browser login and no deploy-secret
-   prompt.
-3. **Expired/revoked credentials:** authenticated check fails → clean
-   reauthentication.
+1. **Fresh user:** no credentials → inject `PRIVATE_KEY` → deploy signs CID
+   uploads with it; browser login only for `policy-client register`.
+2. **Returning user:** `~/.newton/.env` (`PRIVATE_KEY` / `RPC_URL`) → no
+   browser login and no deploy-secret prompt.
+3. **Expired session / old CLI:** `401` from the gateway → mint a new session,
+   or upgrade to CLI 0.7.7+.
 4. **Local-only policy:** complete scaffold → build → simulate without login.
 5. **Policy set:** `vaultsfyi` + `chainalysis` on Base Sepolia (`84532`) →
    `policy packs show` for each id → one directory and allow+deny simulate

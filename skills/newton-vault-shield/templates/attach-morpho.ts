@@ -83,9 +83,12 @@ const policy = definePolicy({
   env: 'prod',
 }).with(vaultsfyi)
 
+// VaultKit 3.1 signs gateway calls with walletClient (or a `session` from
+// @newton-xyz/sdk createNewtonSession) and takes no apiKey. This call still
+// uses the 2.x createShield shape (policyAddress); 3.x takes one Policy per
+// pack (policies: { <packId>: address }). The port is newton-agent-skills#9.
 const shield = (
   await createShield({
-    apiKey: requiredEnv('NEWTON_API_KEY'),
     walletClient,
     rpc,
     vault,

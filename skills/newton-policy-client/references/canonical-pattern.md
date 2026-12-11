@@ -126,9 +126,11 @@ Details and the `cast` fallback for CLIs before 0.7.6:
 Read them back with `getPolicySetSnapshot()`, not `getPolicyAddress()`.
 
 Constructor `policyClientOwner` is the **local deploy key**, not the
-`newton-cli login` wallet. After this call (and optional register),
-transfer ownership with `setPolicyClientOwner(loginWallet)` so secrets
-resolve. Later edits are another `setPolicies` by whoever `getOwner()` is.
+`newton-cli login` wallet. That key then signs secrets uploads and gateway
+evaluate too, because the gateway admits the owner's signature. Transfer with
+`setPolicyClientOwner(userWallet)` only if the user wants their own wallet to
+own the client; that wallet then signs. Later edits are another `setPolicies`
+by whoever `getOwner()` is.
 See [deployment-and-wiring.md](deployment-and-wiring.md).
 
 ## Intent encoding

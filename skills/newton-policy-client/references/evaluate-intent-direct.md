@@ -6,12 +6,12 @@ intent with EIP-712, then POST `newt_createTask` to the gateway for the
 intent's chain.
 
 Source of truth: [`@newton-xyz/sdk`](https://www.npmjs.com/package/@newton-xyz/sdk)
-(`evaluateIntentDirect` → `newt_createTask`). Agents may call the HTTP
-endpoint directly; installing the SDK is optional.
+1.5 or newer (`evaluateIntentDirect` → `newt_createTask`). Agents may call the
+HTTP endpoint directly; installing the SDK is optional.
 
 Only run this when the user asked for a live gateway round-trip, the client
-is wired (`getPolicyId() != bytes32(0)`), and `getOwner()` is the dashboard
-login wallet. The gateway checks that wallet against the API key.
+is wired (`getPolicyId() != bytes32(0)`), and you can sign the request as the
+client's `getOwner()` or an approved delegator (see [Auth](#auth-x-newton-auth)).
 
 ## Pick the gateway by chain
 
@@ -26,15 +26,91 @@ SDK `GATEWAY_API_URLS` (wallet-client `chain.id`):
 
 Use the URL for `intent.chainId`. Do not invent other gateway hosts.
 
-Auth: `Authorization: Bearer <API_KEY>` and `Content-Type: application/json`.
-Resolve the bearer from `newton-cli keys` (logged-in user → active RpcWrite
-key → local CLI cache). Do not look for `NEWTON_API_KEY` in `~/.newton/.env`;
-that file is for `PRIVATE_KEY` and `RPC_URL`. For a Next.js demo, copy the
-cached secret into `demos/<slug>/.env.local` (never `NEXT_PUBLIC_*`). Never
-print the key.
+## Auth (`X-Newton-Auth`)
 
-The live gateway also requires PolicyClient ownership: `getOwner()` must match
-the dashboard identity behind that key.
+The gateway issues no API keys and reads no `Authorization` header. Every
+`/rpc` call carries `X-Newton-Auth`, a wallet signature over that exact
+request. Send it with `Content-Type: application/json`. A request without it
+gets `401 {"AuthenticationFailed":{"message":"missing X-Newton-Auth header"}}`.
+
+**Who must sign `newt_createTask`:** the PolicyClient's on-chain `getOwner()`,
+a session key that owner granted, or an approved delegator of the client
+(`isDelegator`). A delegator's request must carry the user's
+`intent_signature`. Any other signer gets `AuthorizationFailed`. The request
+signer is separate from `intent.from`: the user signs the intent (step 2), and
+the owner or delegator signs the HTTP request.
+
+**Normal path:** `@newton-xyz/sdk` 1.5 signs every call with the wallet
+client's account:
+
+```js
+import { newtonWalletClientActions } from "@newton-xyz/sdk";
+
+const newton = createWalletClient({ account, chain, transport: http(rpcUrl) })
+  .extend(newtonWalletClientActions());
+// or, with a session: newtonWalletClientActions({ session }),
+// where session = await createNewtonSession(walletClient, { expiresInSecs })
+```
+
+Keep the signing key in the process environment or `~/.newton/.env` (or, for
+a Next.js demo, the server-only `.env.local`; never `NEXT_PUBLIC_*`). Never
+print it. With `newton-cli`, `newton-cli session create` mints a session file
+so the owner key can stay offline.
+
+**Header format** (for a raw HTTP call):
+
+- EIP-712 domain `{ name: "Newton Gateway", version: "1", chainId }`, no
+  `verifyingContract`. `chainId` is the chain the params name (`chain_id`,
+  `chainId`, or `intent.chainId`). A method that names no chain signs under
+  the network's source chain: `1` on mainnet, `11155111` on testnet.
+- Type `NewtonRequest(string method, bytes32 bodyHash, address signer,
+  uint64 timestamp, bytes32 sessionHash)`.
+- `bodyHash` = keccak256 of the exact HTTP body bytes. Do not re-serialize the
+  body after signing.
+- `timestamp` is Unix **milliseconds**. The gateway refuses requests more than
+  120 s old or 30 s ahead, so keep the clock in sync. There is no nonce.
+- `sessionHash` is zero bytes32 when the wallet signs directly.
+- Header value = unpadded base64url of
+  `{"request":{method,bodyHash,signer,timestamp,sessionHash},"signature":"0x…"}`
+  (`timestamp` as a JSON number). A session-key request adds `"session"` with
+  the grant; use the SDK for that.
+
+```js
+import { keccak256, stringToBytes, zeroHash } from "viem";
+
+const body = JSON.stringify(rpcRequest); // send exactly these bytes
+const request = {
+  method: "newt_createTask",
+  bodyHash: keccak256(stringToBytes(body)),
+  signer: account.address, // getOwner() or an approved delegator
+  timestamp: Date.now(),
+  sessionHash: zeroHash,
+};
+const signature = await account.signTypedData({
+  domain: { name: "Newton Gateway", version: "1", chainId: Number(intent.chainId) },
+  types: {
+    NewtonRequest: [
+      { name: "method", type: "string" },
+      { name: "bodyHash", type: "bytes32" },
+      { name: "signer", type: "address" },
+      { name: "timestamp", type: "uint64" },
+      { name: "sessionHash", type: "bytes32" },
+    ],
+  },
+  primaryType: "NewtonRequest",
+  message: { ...request, timestamp: BigInt(request.timestamp) },
+});
+const auth = Buffer.from(JSON.stringify({ request, signature })).toString("base64url");
+
+const res = await fetch(GATEWAY_URL, {
+  method: "POST",
+  headers: { "Content-Type": "application/json", "X-Newton-Auth": auth },
+  body,
+});
+```
+
+`signNewtonRequest(account, { method, body, chainId })` from
+`@newton-xyz/sdk` returns the same header value.
 
 ## 1. Form the intent
 
@@ -152,14 +228,13 @@ The SDK always sets `direct_broadcast: true` and strips the `0x` prefix from
 `intent_signature` / `wasm_args` / `quorum_number`. The gateway accepts
 signatures with or without `0x`. Extra unknown fields are ignored.
 
-```bash
-curl -sS -X POST "$GATEWAY_URL" \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $API_KEY" \
-  -d "$(cat <<EOF
+The body (`rpcRequest` in the [Auth](#auth-x-newton-auth) snippet; sign it
+and send it as is):
+
+```json
 {
   "jsonrpc": "2.0",
-  "id": "$(uuidgen | tr '[:upper:]' '[:lower:]')",
+  "id": "<uuid string>",
   "method": "newt_createTask",
   "params": {
     "policy_client": "0xPOLICY_CLIENT",
@@ -175,8 +250,6 @@ curl -sS -X POST "$GATEWAY_URL" \
     "timeout": 30
   }
 }
-EOF
-)"
 ```
 
 Optional params the SDK forwards when present: `quorum_number` (hex bytes,
@@ -199,7 +272,7 @@ policy's `run(wasm_args)` receives, usually a JSON document. This one is
 `wasm_args` is caller-controlled and lands in public task data. Use it to
 select or anchor what the oracle fetches, never for secrets or authorization.
 
-Do not echo the Authorization header or the signed JSON if it contains
+Do not echo the `X-Newton-Auth` header, or the signed JSON if it contains
 secrets in `wasm_args`.
 
 ## 4. Read the result
@@ -260,6 +333,16 @@ Rego text contains `identity` (`newton-policy`, policy-loop.md, `policy.rego`).
 Rename it, deploy a new Policy, and bind the new set. Other policies in the
 set are unaffected.
 
+Auth errors:
+
+| Error | Likely cause |
+|---|---|
+| `401` `AuthenticationFailed` `missing_header` | No `X-Newton-Auth` (SDK before 1.5, CLI before 0.7.7, or an API-key client) |
+| `401` `stale_timestamp` / `future_timestamp` | Clock off, or a header reused after 120 s |
+| `401` `body_hash_mismatch` | Body changed after signing (re-serialized JSON) |
+| `401` `signature_invalid` | Wrong domain `chainId` or field types |
+| `403` `AuthorizationFailed` | Signer is neither `getOwner()` nor an approved delegator |
+
 Right after `setPolicyClientOwner`, the gateway can still read the old owner
 and answer `AuthorizationFailed: policy client … is owned by <deployer>`.
 Wait a few blocks and retry.
@@ -273,4 +356,5 @@ logs: [reading-results.md](reading-results.md).
 - Call `newton-cli policy-client` for submit or status (it wires; it does
   not evaluate)
 - Invent chain IDs, gateway URLs, contract addresses, or a signer
-- Ask the user to paste an API key or private key into chat
+- Ask the user to paste a private key or session file into chat
+- Send an `Authorization: Bearer` API key (the gateway ignores it)
