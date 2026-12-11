@@ -28,7 +28,7 @@ Do every owner step first:
 
 1. Steps 1–4 above
 2. `setApprovedDelegate(curator, true)` so the curator key can still send
-   typed actions
+   the on-chain `executeDirect` (the gateway signer changes; see below)
 3. `setPolicyClientOwner(otherWallet)` (do not invent the address)
 4. Typed allow / deny
 
@@ -39,10 +39,15 @@ policy set with `setPolicies` on the same clone (1–8, full list each time).
 That bumps `policyRevision` and invalidates old attestations. Do not deploy
 a new Shield version just to change the set.
 
-TODO(human): confirm that the gateway still admits the curator's
-`newt_createTask` after a transfer. The gateway checks `getOwner()` or
-`isDelegator(caller)` on the client. It is unverified whether the Shield's
-`setApprovedDelegate` satisfies `isDelegator`.
+After step 3 the gateway also refuses the curator's evaluate calls
+(`newt_createTask`). It admits the client's `getOwner()`, or a caller for
+which the client's `isDelegator(caller)` is true (`NewtonPolicyClient`
+`approveDelegator`), and a delegator's request must carry the intent
+signature. The Shield's `setApprovedDelegate` is a different list: it only
+decides who may call `execute` / `executeDirect` on chain, and the gateway
+does not read it. The `NewtonPolicyClient` that VaultKit's Shield builds on
+has no `approveDelegator`, so after a transfer every gateway call (evaluate,
+secrets, simulate) must be signed by the new owner or a session it grants.
 
 ## Order that failed in dogfood
 
@@ -55,4 +60,6 @@ a transfer before `uploadSecrets` also blocks the curator's upload.
 
 The initial Shield owner is an approved delegate at clone init. After an
 ownership handoff, the old curator key is no longer owner; it must be an
-approved delegate to `sendCall` / typed `reallocate`.
+approved delegate to send the on-chain call behind `sendCall` / typed
+`reallocate`. That does not admit it at the gateway: the evaluate request
+must be signed by the new owner or a session it grants.

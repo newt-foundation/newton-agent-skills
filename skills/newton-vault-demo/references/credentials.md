@@ -7,7 +7,7 @@ Sepolia public RPCs.
 
 - Ask the user to paste a dashboard JWT, private key, session, or RPC
   credential into chat
-- Print pack keys, `PRIVATE_KEY`, or credential-bearing RPC URLs
+- Print pack keys or `PRIVATE_KEY`
 - Put the curator key in client components, `demo-config.json`, or
   `NEXT_PUBLIC_*`
 - Invent private keys, vault addresses, or chain IDs

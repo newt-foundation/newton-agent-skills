@@ -185,9 +185,12 @@ VaultKit 3.1 signs every gateway call (`createShield` reads, `uploadSecrets`,
 evaluate) with the curator `walletClient`, or with a `session` from
 `@newton-xyz/sdk` `createNewtonSession`. It takes no API key. The gateway
 admits `uploadSecrets` only when that signer is the Shield's `getOwner()`.
-TODO(human): as of 2026-12-10 npm has VaultKit 3.0.1 only (3.0 still sends an
-API key, which the gateway now refuses), and the templates still use the 2.x
-`createShield` shape. Port them to 3.1 when it is published.
+Needs VaultKit 3.1 or later: 3.0 sends an API key, which the gateway
+refuses. The templates still pass the 2.x `createShield` shape
+(`policyAddress`); 3.x takes one Policy per pack
+(`policies: { <packId>: address }`). Until
+[#9](https://github.com/newt-foundation/newton-agent-skills/issues/9) lands,
+pass `policies` yourself when adapting a template.
 
 ## Completion report
 

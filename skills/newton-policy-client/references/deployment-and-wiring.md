@@ -78,7 +78,7 @@ copy those the same way. Do not vendor-edit mixin source.
 
 ## Who signs what
 
-The gateway takes no API keys. Every gateway call carries an `X-Newton-Auth`
+Every gateway call carries an `X-Newton-Auth`
 header: a wallet signature over that request
 ([evaluate-intent-direct.md](evaluate-intent-direct.md#auth-x-newton-auth)).
 The gateway then checks that signer against the PolicyClient:

@@ -181,12 +181,10 @@ if (twoAllocators) {
   policyDef = policyDef.with(chainalysis)
 }
 
-// TODO(human): VaultKit 3.1 signs gateway calls with walletClient (or a
-// `session` from @newton-xyz/sdk createNewtonSession) and takes no apiKey.
-// As of 2026-12-10 npm has only 3.0.1, and this template still uses the 2.x
-// createShield shape (policyAddress, allowNewVersion). Port it to the 3.x
-// shape (policies: { <packId>: address }) before relying on it.
-// walletClient (the curator) signs every gateway call.
+// VaultKit 3.1 signs gateway calls with walletClient (or a `session` from
+// @newton-xyz/sdk createNewtonSession) and takes no apiKey. This call still
+// uses the 2.x createShield shape (policyAddress); 3.x takes one Policy per
+// pack (policies: { <packId>: address }). The port is newton-agent-skills#9.
 const shield = (
   await createShield({
     walletClient,
@@ -293,9 +291,10 @@ if (want('secrets')) {
 
 // Optional and explicit only. After this, the curator is no longer getOwner():
 // a later uploadSecrets must be signed by DASHBOARD_OWNER (or a session it
-// grants). TODO(human): confirm whether the gateway admits the curator's
-// evaluate calls after transfer via the Shield's setApprovedDelegate, or only
-// via NewtonPolicyClient approveDelegator / isDelegator.
+// grants), and so must every later evaluate (--allow / --deny). The gateway
+// admits getOwner() or isDelegator(caller); the Shield's setApprovedDelegate
+// only covers the on-chain executeDirect, and the Shield's NewtonPolicyClient
+// has no approveDelegator. Pass --owner in its own run, after --allow / --deny.
 if (want('owner')) {
   const dashboard = getAddress(requiredEnv('DASHBOARD_OWNER'))
   const current = await publicClient.readContract({

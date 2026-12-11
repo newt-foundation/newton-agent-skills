@@ -138,10 +138,10 @@ export async function POST(request: Request) {
       ? definePolicy(policyConfig).with(vaultsfyi).with(chainalysis)
       : definePolicy(policyConfig).with(vaultsfyi);
 
-    // TODO(human): VaultKit 3.1 signs gateway calls with walletClient and
-    // takes no apiKey. npm has only 3.0.1 as of 2026-12-10, and this call
-    // still uses the 2.x shape (policyAddress, allowNewVersion). Port it to
-    // the 3.x shape (policies: { <packId>: address }).
+    // VaultKit 3.1 signs gateway calls with walletClient (or a `session` from
+    // @newton-xyz/sdk createNewtonSession) and takes no apiKey. This call still
+    // uses the 2.x createShield shape (policyAddress); 3.x takes one Policy per
+    // pack (policies: { <packId>: address }). The port is newton-agent-skills#9.
     const shield = (
       await createShield({
         walletClient,
