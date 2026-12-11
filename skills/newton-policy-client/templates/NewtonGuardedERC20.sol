@@ -7,40 +7,33 @@ import {NewtonMessage} from "newton-contracts/src/core/NewtonMessage.sol";
 import {NewtonPolicyClient} from "newton-contracts/src/mixins/NewtonPolicyClient.sol";
 
 /// @title NewtonGuardedERC20
-/// @notice Canonical Newton-guarded ERC-20: the token is its own policy client,
-///         and its ERC-20 ABI is unchanged.
+/// @notice One way to guard an ERC-20 that must keep its standard interface:
+///         the token is its own policy client, and `transfer`, `transferFrom`,
+///         `mint` and `burn` keep their signatures. Not the only Newton token
+///         design; see references/guarded-token.md before choosing it.
 ///
-///         1. The caller (or an approved delegator carrying the caller's signed
-///            intent) calls `registerAttestation` with the Newton task, task
-///            response and BLS signature data for one exact call, for example
-///            `transfer(bob, 100)`. The BLS signature is verified once, here,
-///            by the TaskManager, which records the verified attestation.
-///         2. The token stores only the task ID, keyed by (caller, hash of the
-///            call's ABI encoding).
-///         3. The caller makes the plain ERC-20 call. The guard rebuilds the
-///            intent from the call, spends the stored task ID and asks the
-///            TaskManager whether that attestation is still live (approved,
-///            not expired, not challenged, policy set unchanged).
-///
-///         Nothing is appended to calldata and no signature is stored, so a
-///         normal wallet send works once the approval is registered.
+///         1. Newton operators post their response for the holder's intent
+///            (`respondToTask`), which records an `Attestation` in the
+///            TaskManager.
+///         2. Anyone calls `registerAttestation(attestation)`. The token checks
+///            it with `isAttestationValid` (no BLS work here) and stores it
+///            under (intent.from, hash of the call's ABI encoding).
+///         3. The holder makes the plain call. The token rebuilds the
+///            attestation and spends it with `_validateAttestation`.
 ///
 /// @dev Deploy, then `policyClientOwner` calls inherited `setPolicies` (1–8
-///      policies). `register` and the call must land within the policy's
-///      `expireAfter` blocks. Registering the same call twice replaces the
-///      first approval. Contracts that call `transfer` without registering
-///      first (DEX routers, lending markets) revert: that is the point of the
-///      gate. The function signatures below must match the policy's
-///      `decoded_function_signature` (named parameters), see
-///      references/guarded-token.md.
+///      policies). Leave `delegatorRequired` off: the holder calls the token
+///      directly. The function signatures below must match the policy's
+///      `decoded_function_signature` (named parameters).
 contract NewtonGuardedERC20 is ERC20, NewtonPolicyClient {
+    error InvalidPolicyClient(address actual);
     error InvalidIntentTarget(address actual);
     error InvalidIntentValue(uint256 value);
     error UnguardedSelector(bytes4 selector);
     error InvalidFunctionSignature();
-    error PolicyDenied();
+    error AttestationNotValid(bytes32 taskId);
+    error NotLaterAttestation(bytes32 taskId);
     error NoAttestation(address caller, bytes4 selector);
-    error AttestationNotLive(bytes32 taskId);
     error NotMinter(address caller);
 
     string internal constant TRANSFER_SIG = "function transfer(address to, uint256 amount)";
@@ -48,8 +41,16 @@ contract NewtonGuardedERC20 is ERC20, NewtonPolicyClient {
     string internal constant MINT_SIG = "function mint(address to, uint256 amount)";
     string internal constant BURN_SIG = "function burn(uint256 amount)";
 
-    /// @notice The registered, unspent attestation for one exact call by one caller.
-    mapping(address caller => mapping(bytes32 callHash => bytes32 taskId)) public pendingTask;
+    /// @notice What is needed to rebuild a registered attestation. The intent
+    ///         itself is rebuilt from the call.
+    struct Pending {
+        bytes32 taskId;
+        bytes32 policyId;
+        uint32 expiration;
+        bytes intentSignature;
+    }
+
+    mapping(address caller => mapping(bytes32 callHash => Pending)) internal _pending;
     address public minter;
 
     event AttestationRegistered(address indexed caller, bytes4 indexed selector, bytes32 callHash, bytes32 taskId);
@@ -68,30 +69,41 @@ contract NewtonGuardedERC20 is ERC20, NewtonPolicyClient {
         _initNewtonPolicyClient(policyTaskManager_, policyClientOwner_);
     }
 
-    // --- Registration --------------------------------------------------------
+    // --- Registration (anyone) -------------------------------------------------
 
-    /// @notice Verify a Newton attestation for one guarded call and store it for `intent.from`.
-    /// @return callHash keccak256 of the call's ABI encoding, the key the call is matched by.
-    function registerAttestation(
-        INewtonProverTaskManager.Task calldata task,
-        INewtonProverTaskManager.TaskResponse calldata taskResponse,
-        bytes calldata signatureData
-    ) external returns (bytes32 callHash) {
-        NewtonMessage.Intent calldata intent = taskResponse.intent;
+    /// @notice Store a posted, unspent attestation for one guarded call by `intent.from`.
+    /// @dev Permissionless: validity comes from the TaskManager's record. A
+    ///      second attestation for the same call replaces the first only if
+    ///      it expires later.
+    /// @return callHash keccak256 of the call's ABI encoding.
+    function registerAttestation(NewtonMessage.Attestation calldata attestation) external returns (bytes32 callHash) {
+        NewtonMessage.Intent calldata intent = attestation.intent;
+        require(attestation.policyClient == address(this), InvalidPolicyClient(attestation.policyClient));
         require(intent.to == address(this), InvalidIntentTarget(intent.to));
         require(intent.value == 0, InvalidIntentValue(intent.value));
+        require(intent.chainId == block.chainid, NewtonMessage.Unauthorized("Chain ID does not match"));
         bytes4 selector = intent.data.length >= 4 ? bytes4(intent.data[:4]) : bytes4(0);
         string memory sig = _signatureFor(selector);
         require(bytes(sig).length != 0, UnguardedSelector(selector));
         require(keccak256(intent.functionSignature) == keccak256(bytes(sig)), InvalidFunctionSignature());
-
-        // Checks policy ID, chain ID and intent sender, then the BLS signature.
-        // The TaskManager marks the task spent, so it cannot be registered twice.
-        require(_validateAttestationDirect(task, taskResponse, signatureData), PolicyDenied());
+        require(
+            INewtonProverTaskManager(_getNewtonPolicyTaskManager()).isAttestationValid(address(this), attestation),
+            AttestationNotValid(attestation.taskId)
+        );
 
         callHash = keccak256(intent.data);
-        pendingTask[intent.from][callHash] = taskResponse.taskId;
-        emit AttestationRegistered(intent.from, selector, callHash, taskResponse.taskId);
+        Pending storage p = _pending[intent.from][callHash];
+        require(attestation.expiration > p.expiration, NotLaterAttestation(attestation.taskId));
+        p.taskId = attestation.taskId;
+        p.policyId = attestation.policyId;
+        p.expiration = attestation.expiration;
+        p.intentSignature = attestation.intentSignature;
+        emit AttestationRegistered(intent.from, selector, callHash, attestation.taskId);
+    }
+
+    /// @notice The registered attestation's task for `caller` making exactly `data`, or 0.
+    function pendingTask(address caller, bytes calldata data) external view returns (bytes32) {
+        return _pending[caller][keccak256(data)].taskId;
     }
 
     // --- Guarded ERC-20 surface (ABI unchanged) --------------------------------
@@ -125,27 +137,32 @@ contract NewtonGuardedERC20 is ERC20, NewtonPolicyClient {
 
     // --- Internals -------------------------------------------------------------
 
-    /// @dev Keys on the canonical ABI encoding rather than msg.data, so a wallet
-    ///      that appends bytes to calldata (attribution suffixes) still matches.
+    /// @dev Keys on the ABI encoding of the arguments rather than msg.data, so a
+    ///      wallet that appends bytes to calldata still matches.
     function _spend(bytes4 selector, bytes memory data) internal {
         bytes32 callHash = keccak256(data);
-        bytes32 taskId = pendingTask[msg.sender][callHash];
-        require(taskId != bytes32(0), NoAttestation(msg.sender, selector));
-        delete pendingTask[msg.sender][callHash];
+        Pending memory p = _pending[msg.sender][callHash];
+        require(p.taskId != bytes32(0), NoAttestation(msg.sender, selector));
+        delete _pending[msg.sender][callHash];
 
-        NewtonMessage.Intent memory intent = NewtonMessage.Intent({
-            from: msg.sender,
-            to: address(this),
-            value: 0,
-            data: data,
-            chainId: block.chainid,
-            functionSignature: bytes(_signatureFor(selector))
+        NewtonMessage.Attestation memory attestation = NewtonMessage.Attestation({
+            taskId: p.taskId,
+            policyId: p.policyId,
+            policyClient: address(this),
+            expiration: p.expiration,
+            intent: NewtonMessage.Intent({
+                from: msg.sender,
+                to: address(this),
+                value: 0,
+                data: data,
+                chainId: block.chainid,
+                functionSignature: bytes(_signatureFor(selector))
+            }),
+            intentSignature: p.intentSignature
         });
-        require(
-            INewtonProverTaskManager(_getNewtonPolicyTaskManager()).isAttestationDirectLive(address(this), taskId, intent),
-            AttestationNotLive(taskId)
-        );
-        emit AttestationSpent(msg.sender, selector, taskId);
+        // Reverts if expired, already spent, or the policy set changed; false if challenged.
+        require(_validateAttestation(attestation), AttestationNotValid(p.taskId));
+        emit AttestationSpent(msg.sender, selector, p.taskId);
     }
 
     function _signatureFor(bytes4 selector) internal pure returns (string memory) {
