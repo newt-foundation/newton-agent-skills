@@ -36,7 +36,10 @@ UI, use `newton-vault-demo`. Do not assume a vertical
 On the first turn, tell the user they will eventually need (names only; do
 not ask for values yet):
 
-- A funded local `PRIVATE_KEY` in the process environment or `~/.newton/.env`
+- A funded deploy key in an encrypted Foundry keystore, and a file holding its
+  password. The user creates the key with `cast wallet import deployer
+  --interactive` and sets `KEY_PASSWORD_FILE` to the password file's path. In
+  CI, `PRIVATE_KEY` in the process environment works instead
   (`forge` / `cast` deploy; not the dashboard login wallet)
 - A Newton gateway API key from `newton-cli keys` (live `newt_createTask`)
 - Target chain/environment
@@ -67,10 +70,10 @@ intent shape is agreed.
   `~/.newton/.env`.
 - Never source a project-local `.env`, a `.env` beside a user-specified CLI
   binary, another repo checkout, or shell rc files.
-- For live deploy, at the deploy checkpoint ask the user to inject missing
-  `PRIVATE_KEY` into the process environment or `~/.newton/.env`. On Sepolia,
-  use the public RPC above if `RPC_URL` is unset; on other chains, ask them
-  to inject `RPC_URL` the same way. Verify only whether required variables
+- For live deploy, at the deploy checkpoint ask the user to create a missing
+  deploy key themselves with `cast wallet import`. On Sepolia, use the public
+  RPC above if `RPC_URL` is unset; on other chains, ask them to inject
+  `RPC_URL` into the process environment or `~/.newton/.env`. Verify only whether required variables
   are set; never print their values.
 - Never perform browser signup, wallet linking, or signing on the user's behalf.
 - Never invent private keys, credential-bearing RPC URLs, contract addresses,
@@ -190,8 +193,8 @@ After tests pass, if the user asked to deploy:
 1. Reuse TaskManager / Policy / RPC / signer from user input, process
    environment, or `~/.newton/.env`. Record the `newton-cli login` wallet
    address (from a prior login printout, or ask for the address only).
-2. Stop if `PRIVATE_KEY` is missing. If `RPC_URL` is unset and the chain is
-   Ethereum Sepolia (`11155111`), use
+2. Stop if there is no encrypted deploy key and no `PRIVATE_KEY`. If
+   `RPC_URL` is unset and the chain is Ethereum Sepolia (`11155111`), use
    `https://ethereum-sepolia-rpc.publicnode.com`. If `RPC_URL` is unset on
    any other chain, stop.
 3. Summarize chain, constructor args (owner = local key), the `setPolicies`
@@ -217,11 +220,11 @@ procedure in [evaluate-intent-direct.md](references/evaluate-intent-direct.md).
 
 Gateway secrets, client-scoped simulate, and `newt_createTask` check
 `getOwner()` against the dashboard identity behind `newton-cli login`
-(Turnkey / MetaMask). The local `PRIVATE_KEY` cannot sign as that wallet.
+(Turnkey / MetaMask). The local deploy key cannot sign as that wallet.
 
 Required first-time sequence, all signed by the local key:
 
-1. Deploy the client with constructor owner = local `PRIVATE_KEY` address.
+1. Deploy the client with constructor owner = local deploy key address.
 2. `newton-cli policy-client set-policies` while that key is still owner.
    Pass the complete ordered set (1–8). Each entry is
    `{ "policy", "params", "expire_after" }` with `expire_after > 0`.

@@ -38,7 +38,10 @@ Determine the requested outcome before running commands:
 On the first turn, tell the user they will eventually need (names only; do
 not ask for values yet):
 
-- A funded local `PRIVATE_KEY` in the process environment or `~/.newton/.env`
+- A funded deploy key in an encrypted Foundry keystore, and a file holding its
+  password. The user creates the key with `cast wallet import deployer
+  --interactive` and sets `KEY_PASSWORD_FILE` to the password file's path. In
+  CI, `PRIVATE_KEY` in the process environment works instead
   (CLI / Foundry deploys; not the dashboard login wallet)
 - A Newton gateway API key with `RpcWrite` from `newton-cli keys` (`API_KEY`),
   or a `newton-cli login` session the CLI hydrates one from. Needed for
@@ -160,9 +163,10 @@ then rerun `newton-cli login`.
 - Never source a project-local `.env`, a `.env` beside a user-specified CLI
   binary, another repo checkout, or shell rc files. A custom `newton-cli`
   path does not change where secrets are loaded from.
-- For live deployment, at the deploy checkpoint ask the user to inject missing
-  `PRIVATE_KEY` (and `API_KEY` when there is no login session) into the
-  process environment or `~/.newton/.env`. On Sepolia, use the public RPC above if `RPC_URL` is
+- For live deployment, at the deploy checkpoint ask the user to create a missing
+  deploy key themselves with `cast wallet import`, and to inject a missing
+  `API_KEY` (when there is no login session) into the process environment or
+  `~/.newton/.env`. On Sepolia, use the public RPC above if `RPC_URL` is
   unset; on other chains, ask them to inject `RPC_URL` the same way. Verify
   only whether required variables are set; never print their values.
 - For headless/CI login, the user must provide `NEWTON_ACCESS_TOKEN` through the
@@ -231,7 +235,7 @@ Test this draft with:
 
 1. **Fresh user:** no account/credentials → browser signup → wallet link →
    gateway key creation.
-2. **Returning user:** `~/.newton/.env` (`PRIVATE_KEY` / `RPC_URL`) plus an
+2. **Returning user:** `~/.newton/.env` (`RPC_URL`), an encrypted deploy key, plus an
    active `newton-cli keys` cache → no browser login and no deploy-secret
    prompt.
 3. **Expired/revoked credentials:** authenticated check fails → clean

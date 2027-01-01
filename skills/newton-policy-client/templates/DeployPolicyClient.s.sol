@@ -6,7 +6,7 @@ import {DirectERC20TransferPolicyClient} from "../src/DirectERC20TransferPolicyC
 
 /// @notice Deploy the golden ERC-20 wrapper. Does not call `setPolicies`.
 /// @dev Copy to `script/DeployPolicyClient.s.sol`. Constructor owner MUST be the
-///      local Foundry key (`cast wallet address --private-key "$PRIVATE_KEY"`),
+///      local Foundry key (`cast wallet address --account deployer`),
 ///      not the `newton-cli login` wallet. Bind the policy set and transfer
 ///      owner afterward with `cast` as in references/deployment-and-wiring.md.
 ///
@@ -14,7 +14,7 @@ import {DirectERC20TransferPolicyClient} from "../src/DirectERC20TransferPolicyC
 ///   TOKEN, TASK_MANAGER, POLICY_CLIENT_OWNER
 ///
 ///   forge script script/DeployPolicyClient.s.sol:DeployPolicyClient \
-///     --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" --broadcast
+///     --rpc-url "$RPC_URL" --account deployer --broadcast
 ///
 ///      Gas: forge's simulation can underestimate contract creation badly on
 ///      Sepolia, and the broadcast then runs out of gas while forge still prints

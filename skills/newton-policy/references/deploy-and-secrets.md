@@ -8,7 +8,10 @@ to deploy or run live evaluation.
 When live deployment is requested, state at the beginning that deployment will
 eventually need:
 
-- A funded local `PRIVATE_KEY` (process environment or `~/.newton/.env`)
+- A funded deploy key in an encrypted Foundry keystore, and a file holding its
+  password. The user creates the key with `cast wallet import deployer
+  --interactive` and sets `KEY_PASSWORD_FILE` to the password file's path. In
+  CI, `PRIVATE_KEY` in the process environment works instead
 - A Newton gateway API key with `RpcWrite` (`API_KEY`), or a `newton-cli
   login` session the CLI hydrates one from. `policy deploy` uploads through
   the gateway, so deploy needs it too, not only secrets / live evaluate
@@ -36,14 +39,16 @@ After local simulation passes and before the first upload or transaction:
    environment, or `~/.newton/.env`. Do not search other files.
 3. Identify only the missing requirements. Verify secret-bearing environment
    variables by presence without printing their values.
-4. If `PRIVATE_KEY` is missing from both the process environment and
-   `~/.newton/.env`, or neither `API_KEY` nor a `newton-cli login` session
-   (`newton-cli auth`) is available, **stop**. Ask the user to inject them outside chat into
-   the process environment or `~/.newton/.env`. Resume only after a presence
+4. If there is no encrypted deploy key (`cast wallet list`) and no `PRIVATE_KEY`
+   in the process environment, or neither `API_KEY` nor a `newton-cli login` session
+   (`newton-cli auth`) is available, **stop**. Ask the user to create the key
+   with `cast wallet import`, and to inject a missing `API_KEY` into the process
+   environment or `~/.newton/.env`, outside chat. Resume only after a presence
    check succeeds. If `RPC_URL` is unset and the target is Ethereum Sepolia
    (`11155111`), use `https://ethereum-sepolia-rpc.publicnode.com` for this
    session. If `RPC_URL` is unset on any other chain, **stop** and ask the
-   user to inject it the same way. A credential-bearing RPC (API key in the
+   user to inject it into the
+   process environment or `~/.newton/.env`. A credential-bearing RPC (API key in the
    URL) is still a secret; never print it.
 5. Ask for non-secret choices such as chain/environment when they cannot be
    inferred.
@@ -102,7 +107,8 @@ build
 ### One Policy per directory
 
 ```bash
-newton-cli policy deploy -p <policy-dir>
+newton-cli policy deploy -p <policy-dir> \
+  --account deployer --password-file "$KEY_PASSWORD_FILE"
 ```
 
 Run this once per policy. It uploads `dist/` through the Newton gateway,
@@ -111,8 +117,7 @@ Policy's `wasmCid` is that directory's WASM, or empty for pure Rego. It does
 not deploy a separate PolicyData contract and it does not take a PolicyData
 address. Do not pass `--policy-data-address`.
 
-It resolves `RPC_URL` and `PRIVATE_KEY` from the environment and automatically
-reads `<policy-dir>/configs/deployment.toml`. Record:
+It resolves `RPC_URL` from the environment and automatically reads `<policy-dir>/configs/deployment.toml`. Record:
 
 - `dist/policy_cids.json` (`wasmCid` empty for pure Rego)
 - Policy address
@@ -130,7 +135,8 @@ Before CLI 0.7.6, `policy deploy` resolved the policy factory from
 factory (or the call reverts), `isPolicy` is false on the TaskManager's
 factory, and `setPolicies` reverts with `PolicyNotRegistered`. Fixed in 0.7.6
 (newton-prover-avs#834). Check `newton-cli --version`; run `newtup` to
-upgrade. If the user must stay on an older CLI, deploy with:
+upgrade. An older CLI has no `--account` and signs with `PRIVATE_KEY` from the
+environment. If the user must stay on one, deploy with:
 
 ```bash
 DEPLOYMENT_ENV=prod newton-cli policy deploy -p <policy-dir>
@@ -207,11 +213,12 @@ holds only addresses and params):
 ```
 
 ```bash
-newton-cli policy-client set-policies --client 0xPOLICY_CLIENT --policies policies.json
+newton-cli policy-client set-policies --client 0xPOLICY_CLIENT --policies policies.json \
+  --account deployer --password-file "$KEY_PASSWORD_FILE"
 newton-cli policy-client show --client 0xPOLICY_CLIENT --format json
 ```
 
-`set-policies` signs with `PRIVATE_KEY`, encodes each `params` object as
+`set-policies` signs with the deploy key, encodes each `params` object as
 UTF-8 JSON bytes, rejects an empty array or more than 8 entries, and prints
 the tx hash and new `policyId`. `show` reads `getPolicySetSnapshot()`. Keys
 are exactly `policy`, `params`, `expire_after` (snake_case; not

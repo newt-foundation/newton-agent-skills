@@ -82,7 +82,7 @@ Live wiring uses two identities:
 
 | Role | Who | What it can sign |
 |---|---|---|
-| Local deploy key | `PRIVATE_KEY` (Foundry / `cast`) | Deploy, `setPolicies`, register, `setPolicyClientOwner` |
+| Local deploy key | Encrypted Foundry keystore, `--account` (or `PRIVATE_KEY` in CI) | Deploy, `setPolicies`, register, `setPolicyClientOwner` |
 | Login wallet | Address printed by `newton-cli login` (dashboard Turnkey / MetaMask) | Gateway secrets / `newt_createTask`. This skill **cannot** sign as this wallet |
 
 Gateway secrets upload checks `getOwner()` on the PolicyClient against the
@@ -103,7 +103,7 @@ Constructor args for the golden wrapper: token, TaskManager, owner.
 `owner` must be the local key's address, for example:
 
 ```bash
-cast wallet address --private-key "$PRIVATE_KEY"
+cast wallet address --account deployer --password-file "$KEY_PASSWORD_FILE"
 ```
 
 Never print the key. Prefer the copied
@@ -115,7 +115,7 @@ export TASK_MANAGER=<taskManager>
 export POLICY_CLIENT_OWNER=<localKeyAddress>
 forge script script/DeployPolicyClient.s.sol:DeployPolicyClient \
   --rpc-url "$RPC_URL" \
-  --private-key "$PRIVATE_KEY" \
+  --account deployer --password-file "$KEY_PASSWORD_FILE" \
   --broadcast
 ```
 
@@ -130,13 +130,13 @@ broadcast ran out of gas, even with `--gas-estimate-multiplier 200`. Forge
 still printed the would-be address. Ask the node and set the limit explicitly:
 
 ```bash
-cast estimate --from "$(cast wallet address --private-key "$PRIVATE_KEY")" \
+cast estimate --from "$(cast wallet address --account deployer --password-file "$KEY_PASSWORD_FILE")" \
   --rpc-url "$RPC_URL" \
   --create "$(jq -r .bytecode.object out/<Client>.sol/<Client>.json)" \
   "constructor(address,address)" "$TASK_MANAGER" "$POLICY_CLIENT_OWNER"
 forge create src/<Client>.sol:<Client> --broadcast --gas-limit <estimate + ~15%> \
   --constructor-args "$TASK_MANAGER" "$POLICY_CLIENT_OWNER" \
-  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY"
+  --rpc-url "$RPC_URL" --account deployer --password-file "$KEY_PASSWORD_FILE"
 ```
 
 Sepolia caps a transaction at 16,777,216 gas (2^24). A ~9 KB client
@@ -196,11 +196,12 @@ the policy's `configs/params.json` object, inlined:
 ```
 
 ```bash
-newton-cli policy-client set-policies --client "$POLICY_CLIENT" --policies policies.json
+newton-cli policy-client set-policies --client "$POLICY_CLIENT" --policies policies.json \
+  --account deployer --password-file "$KEY_PASSWORD_FILE"
 newton-cli policy-client show --client "$POLICY_CLIENT" --format json
 ```
 
-`set-policies` signs with `PRIVATE_KEY` from the environment, encodes each
+`set-policies` signs with the deploy key, encodes each
 `params` as UTF-8 JSON bytes, and prints the tx hash and new `policyId`.
 Keys are exactly `policy`, `params`, `expire_after` (snake_case). `show`
 reads `getPolicySetSnapshot()` (`--format table` for humans).
@@ -212,7 +213,7 @@ PARAMS_0=$(cast from-utf8 "$(cat policies/first/configs/params.json)")
 cast send "$POLICY_CLIENT" \
   'setPolicies((address,(bytes,uint32))[])' \
   "[($POLICY_0,($PARAMS_0,<blocks>))]" \
-  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY"
+  --rpc-url "$RPC_URL" --account deployer --password-file "$KEY_PASSWORD_FILE"
 ```
 
 One policy uses a one-element array. The set is ordered, length 1–8.
@@ -262,7 +263,7 @@ Alternative, before the ownership transfer, with the local key:
 
 ```bash
 cast send 0xREGISTRY "registerClient(address)" 0xCLIENT \
-  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY"
+  --rpc-url "$RPC_URL" --account deployer --password-file "$KEY_PASSWORD_FILE"
 ```
 
 That record names the local key; move it with registry `setClientOwner`
@@ -303,7 +304,7 @@ sign:
 ```bash
 cast send 0xCLIENT "setPolicyClientOwner(address)" 0xLOGIN_WALLET \
   --rpc-url "$RPC_URL" \
-  --private-key "$PRIVATE_KEY"
+  --account deployer --password-file "$KEY_PASSWORD_FILE"
 ```
 
 Then verify `getOwner()` is `0xLOGIN_WALLET`. Only then hand off to

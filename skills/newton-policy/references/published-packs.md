@@ -66,7 +66,8 @@ policies in the set. Stub `policy.js` with that one policy's fixture JSON.
 ## Deploy
 
 ```bash
-newton-cli policy deploy -p <policy-dir>
+newton-cli policy deploy -p <policy-dir> \
+  --account deployer --password-file "$KEY_PASSWORD_FILE"
 ```
 
 Run it once per policy directory. Record each Policy address. Hand the
