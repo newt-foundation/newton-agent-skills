@@ -40,8 +40,11 @@ not ask for values yet):
 
 - A funded deploy key in an encrypted Foundry keystore, and a file holding its
   password. The user creates the key with `cast wallet import deployer
-  --interactive` and sets `KEY_PASSWORD_FILE` to the password file's path. In
-  CI, `PRIVATE_KEY` in the process environment works instead
+  --interactive` and sets `KEY_PASSWORD_FILE` to the password file's path. The
+  user creates that file outside any repository, readable only by them
+  (`chmod 600`). Never create, read or print it. In CI, `PRIVATE_KEY` in the
+  process environment works instead; then leave out `--account` and
+  `--password-file`
   (CLI / Foundry deploys; not the dashboard login wallet)
 - A Newton gateway API key with `RpcWrite` from `newton-cli keys` (`API_KEY`),
   or a `newton-cli login` session the CLI hydrates one from. Needed for

@@ -10,8 +10,11 @@ eventually need:
 
 - A funded deploy key in an encrypted Foundry keystore, and a file holding its
   password. The user creates the key with `cast wallet import deployer
-  --interactive` and sets `KEY_PASSWORD_FILE` to the password file's path. In
-  CI, `PRIVATE_KEY` in the process environment works instead
+  --interactive` and sets `KEY_PASSWORD_FILE` to the password file's path. The
+  user creates that file outside any repository, readable only by them
+  (`chmod 600`). Never create, read or print it. In CI, `PRIVATE_KEY` in the
+  process environment works instead; then leave out `--account` and
+  `--password-file`
 - A Newton gateway API key with `RpcWrite` (`API_KEY`), or a `newton-cli
   login` session the CLI hydrates one from. `policy deploy` uploads through
   the gateway, so deploy needs it too, not only secrets / live evaluate
@@ -39,10 +42,10 @@ After local simulation passes and before the first upload or transaction:
    environment, or `~/.newton/.env`. Do not search other files.
 3. Identify only the missing requirements. Verify secret-bearing environment
    variables by presence without printing their values.
-4. If there is no encrypted deploy key (`cast wallet list`) and no `PRIVATE_KEY`
-   in the process environment, or neither `API_KEY` nor a `newton-cli login` session
+4. If there is neither an encrypted deploy key (`cast wallet list`) with
+   `KEY_PASSWORD_FILE` set, nor a `PRIVATE_KEY` in the process environment, or neither `API_KEY` nor a `newton-cli login` session
    (`newton-cli auth`) is available, **stop**. Ask the user to create the key
-   with `cast wallet import`, and to inject a missing `API_KEY` into the process
+   with `cast wallet import` and set `KEY_PASSWORD_FILE`, and to inject a missing `API_KEY` into the process
    environment or `~/.newton/.env`, outside chat. Resume only after a presence
    check succeeds. If `RPC_URL` is unset and the target is Ethereum Sepolia
    (`11155111`), use `https://ethereum-sepolia-rpc.publicnode.com` for this
@@ -135,8 +138,8 @@ Before CLI 0.7.6, `policy deploy` resolved the policy factory from
 factory (or the call reverts), `isPolicy` is false on the TaskManager's
 factory, and `setPolicies` reverts with `PolicyNotRegistered`. Fixed in 0.7.6
 (newton-prover-avs#834). Check `newton-cli --version`; run `newtup` to
-upgrade. An older CLI has no `--account` and signs with `PRIVATE_KEY` from the
-environment. If the user must stay on one, deploy with:
+upgrade. `--account` needs 0.7.13 or later; an older CLI signs with `PRIVATE_KEY` from
+the environment. If the user must stay on one, deploy with:
 
 ```bash
 DEPLOYMENT_ENV=prod newton-cli policy deploy -p <policy-dir>
@@ -196,7 +199,7 @@ registers an existing contract that implements `INewtonPolicyClient`.
 
 `setPolicies` is owner-only on the PolicyClient (`getOwner()`). After
 `newton-policy-client` transfers ownership to the login wallet, the local
-`PRIVATE_KEY` can no longer send that call, and this skill cannot sign as
+deploy key can no longer send that call, and this skill cannot sign as
 the dashboard Turnkey / MetaMask wallet. The login wallet can replace the
 set on the same client. Do not deploy a new client for a param or membership
 change.
