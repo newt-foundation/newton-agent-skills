@@ -40,9 +40,9 @@ not ask for values yet):
   password. The user creates the key with `cast wallet import deployer
   --interactive` and sets `KEY_PASSWORD_FILE` to the password file's path. The
   user creates that file outside any repository, readable only by them
-  (`chmod 600`). Never create, read or print it. In CI, `PRIVATE_KEY` in the
-  process environment works instead; then leave out `--account` and
-  `--password-file`
+  (`chmod 600`). Never create, read or print it. In CI, take the key file and
+  its password from the secret store; `forge` and `cast` do not read
+  `PRIVATE_KEY`
   (`forge` / `cast` deploy; not the dashboard login wallet)
 - A Newton gateway API key from `newton-cli keys` (live `newt_createTask`)
 - Target chain/environment
@@ -196,8 +196,7 @@ After tests pass, if the user asked to deploy:
 1. Reuse TaskManager / Policy / RPC / signer from user input, process
    environment, or `~/.newton/.env`. Record the `newton-cli login` wallet
    address (from a prior login printout, or ask for the address only).
-2. Stop if there is neither an encrypted deploy key with `KEY_PASSWORD_FILE`
-   set, nor a `PRIVATE_KEY`. `--account` needs `newton-cli` 0.7.13 or later. If
+2. Stop if there is no encrypted deploy key or `KEY_PASSWORD_FILE` is unset. `--account` needs `newton-cli` 0.7.13 or later. If
    `RPC_URL` is unset and the chain is Ethereum Sepolia (`11155111`), use
    `https://ethereum-sepolia-rpc.publicnode.com`. If `RPC_URL` is unset on
    any other chain, stop.

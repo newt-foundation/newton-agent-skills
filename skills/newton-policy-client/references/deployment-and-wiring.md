@@ -82,7 +82,7 @@ Live wiring uses two identities:
 
 | Role | Who | What it can sign |
 |---|---|---|
-| Local deploy key | Encrypted Foundry keystore, `--account` (or `PRIVATE_KEY` in CI) | Deploy, `setPolicies`, register, `setPolicyClientOwner` |
+| Local deploy key | Encrypted Foundry keystore, `--account` | Deploy, `setPolicies`, register, `setPolicyClientOwner` |
 | Login wallet | Address printed by `newton-cli login` (dashboard Turnkey / MetaMask) | Gateway secrets / `newt_createTask`. This skill **cannot** sign as this wallet |
 
 Gateway secrets upload checks `getOwner()` on the PolicyClient against the
