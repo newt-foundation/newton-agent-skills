@@ -116,7 +116,8 @@ After deploy, bind from the CLI with a `policies.json` of
 `[{ "policy": "0xPOLICY", "params": { ... }, "expire_after": <blocks> }]`:
 
 ```bash
-newton-cli policy-client set-policies --client 0xCLIENT --policies policies.json
+newton-cli policy-client set-policies --client 0xCLIENT --policies policies.json \
+  --account deployer --password-file "$KEY_PASSWORD_FILE"
 ```
 
 Details and the `cast` fallback for CLIs before 0.7.6:

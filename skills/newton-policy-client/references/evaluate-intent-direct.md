@@ -29,7 +29,7 @@ Use the URL for `intent.chainId`. Do not invent other gateway hosts.
 Auth: `Authorization: Bearer <API_KEY>` and `Content-Type: application/json`.
 Resolve the bearer from `newton-cli keys` (logged-in user → active RpcWrite
 key → local CLI cache). Do not look for `NEWTON_API_KEY` in `~/.newton/.env`;
-that file is for `PRIVATE_KEY` and `RPC_URL`. For a Next.js demo, copy the
+that file is for values such as `RPC_URL`. For a Next.js demo, copy the
 cached secret into `demos/<slug>/.env.local` (never `NEXT_PUBLIC_*`). Never
 print the key.
 
